@@ -1,0 +1,22 @@
+{
+  "name": "mailpulse",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MailPulse - Gmail open-detection (React + Chrome MV3 + Express + MongoDB)",
+  "workspaces": [
+    "extension",
+    "server",
+    "dashboard"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,dash,ext -c green,magenta,cyan \"npm run dev -w server\" \"npm run dev -w dashboard\" \"npm run dev -w extension\"",
+    "dev:extension": "npm run dev -w extension",
+    "dev:server": "npm run dev -w server",
+    "dev:dashboard": "npm run dev -w dashboard",
+    "build": "npm run build -w extension && npm run build -w dashboard",
+    "test": "npm test -w server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.0"
+  }
+}

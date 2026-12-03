@@ -1,0 +1,18 @@
+import { recipientInfo } from './format.js'
+
+/** "<name> opened your email" – or, for multi-recipient emails, an honest wording. */
+export default function OpenLine({ item, maybe = false }) {
+  const r = recipientInfo(item.recipient)
+  if (r.multiple) {
+    return (
+      <>
+        Your email to <b>{r.first}</b> +{r.others} {maybe ? 'may have been' : 'was'} opened
+      </>
+    )
+  }
+  return (
+    <>
+      <b>{r.first || 'Someone'}</b> {maybe ? 'may have opened' : 'opened'} your email
+    </>
+  )
+}

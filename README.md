@@ -1,0 +1,91 @@
+# MailPulse
+
+Gmail email **open detection** MVP: React + Chrome MV3 extension, React dashboard, Node/Express API, MongoDB.
+Implements `MailPulse_Cursor_Implementation_Brief.md`.
+
+```
+extension/   Chrome MV3 extension (Vite + @crxjs, React popup, Gmail content scripts)
+server/      Express API + MongoDB (mongoose), tests with vitest
+dashboard/   React web dashboard
+```
+
+## Setup
+
+1. **MongoDB** must be running (local `mongod`, Docker `docker run -p 27017:27017 mongo`, or an Atlas URI in `server/.env`).
+2. `npm install` (root, installs all workspaces)
+3. `server/.env` already has dev defaults; see `server/.env.example` for everything configurable.
+
+## Run (dev, auto-rebuild)
+
+```
+npm run dev            # API :5000 + dashboard :5173 + extension watcher (all three)
+npm run dev:extension  # only the extension (rebuilds dist/ on every save)
+```
+
+Load the extension once: `chrome://extensions` -> Developer mode -> **Load unpacked** -> `extension/dist`.
+Edits in `extension/src` rebuild automatically (popup hot-reloads; refresh Gmail for content-script changes).
+
+## Test
+
+```
+npm test               # backend tests (uses an in-memory MongoDB, no setup needed)
+```
+
+## Onboarding flow
+
+1. **Install the extension** → a *Connect Gmail* tab opens (`/getting-started`): what we need / what we store / you're in control, then create an account (or sign in; "Continue with Google" appears when `GOOGLE_CLIENT_ID` + `VITE_GOOGLE_CLIENT_ID` are set).
+2. **Choose a plan** (`/pricing`): only **Free** is available; Pro/Team are shown as "planned".
+3. **Start for free** → the plan is saved, the extension is signed in automatically (a content script on the dashboard origin passes the token, no second login), and you are redirected to **Gmail**, where a one-time welcome + *notification settings* modal appears.
+
+The extension popup shows *Sign in required → Connect Gmail* until the account is connected.
+Google sign-in uses identity only (email); MailPulse never requests access to read your mailbox.
+
+### Google sign-in setup (Google Cloud)
+
+1. Open <https://console.cloud.google.com/> → create/select a project.
+2. **APIs & Services → OAuth consent screen**: User type *External*, set app name + support email, add yourself under *Test users* (while in Testing). Scopes: none needed beyond the defaults (`openid`, `email`, `profile`).
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID** → type **Web application**.
+4. **Authorized JavaScript origins**: `http://localhost:5173` (and your production dashboard origin later). *Authorized redirect URIs* can stay empty (Google Identity Services button flow).
+5. Copy the Client ID (`xxxx.apps.googleusercontent.com`) into **both**:
+   - `server/.env` → `GOOGLE_CLIENT_ID=...`
+   - `dashboard/.env` → `VITE_GOOGLE_CLIENT_ID=...`
+6. Restart `npm run dev`. The "Continue with Google" button now appears on the Connect Gmail page. Placeholder values (`replace_with...`) keep it disabled.
+
+## Features
+
+**Inside Gmail**
+- Per-email **MailPulse switch** next to *Send* (on/off for that email; default configurable).
+- **✓ / ✓✓ marks** in the Gmail message list: ✓ = tracked, ✓✓ (green) = open detected (hover for open count / last open).
+- **Floating MailPulse button** (bottom-left, Shadow-DOM isolated React widget): stats, latest activity, "Open dashboard", and a toast when a new open arrives while Gmail is open. Can be hidden from the widget or the popup.
+- **Desktop notifications** (+ toolbar badge) when an open is detected and Gmail is not the focused tab.
+- No promotional signature is ever added to your emails.
+
+**Dashboard** (`http://localhost:5173`)
+- Stat cards (tracked, opens, open rate, not opened), search, status filter, sort (newest / recently opened), pagination.
+- Click an email for details: first/last open, open signals, **timeline**, delete record.
+- **Latest activity** feed and a **Contacts** page (per-recipient emails sent, opens, last contacted, last open).
+- Multi-recipient emails: a pixel cannot tell *who* opened, so the UI says "Your email to X +N was opened" and per-contact opens are only counted for single-recipient emails.
+
+## Using it
+
+1. Click the extension icon -> register / sign in.
+2. In Gmail compose, a **MailPulse** checkbox appears next to *Send* (on/off per email).
+3. Send. Open <http://localhost:5173> -> status is `Sent`, becomes `Open detected` when the pixel is requested.
+
+**Recipients need a public HTTPS URL for the pixel.** With `USE_TUNNEL=true` (default in the local
+`server/.env`) the API starts a free Cloudflare quick tunnel on boot and uses its URL for new pixels
+automatically. The URL changes on every server restart, so emails sent before a restart will no longer
+register opens. (ngrok's free plan does not work: its browser-warning page blocks mail image proxies.)
+For production set `API_BASE_URL=https://your-api` and `USE_TUNNEL=false`.
+
+## Production notes
+
+- `NODE_ENV=production` requires a strong `JWT_SECRET` and an `https://` `API_BASE_URL`.
+- Build the extension/dashboard with `VITE_API_BASE_URL=https://your-api` (`npm run build`).
+- Set `CLIENT_URL` to the dashboard origin (CORS allowlist; no wildcard).
+- Retention: records/events auto-delete after `RETENTION_DAYS` (default 365). Publish a privacy policy and disclose tracking.
+
+## Accuracy
+
+"Open detected" = the tracking image was requested. Not proof a human read the email (blocked images,
+Gmail/Apple proxies, scanners, caching).

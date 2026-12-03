@@ -1,0 +1,152 @@
+// Finds Gmail compose windows (popup, full-screen and inline reply) and adds a
+// per-compose "MailPulse tracking" toggle next to the Send button.
+// Gmail's DOM changes over time: all selectors live here so they are easy to adjust.
+
+import { CHECK, CHECK_SHIFT } from '../shared/mark.js'
+
+export const SEND_BUTTON =
+  'div[role="button"][data-tooltip^="Send"], div[role="button"][aria-label^="Send"]'
+export const BODY = 'div[contenteditable="true"][aria-label="Message Body"], div[contenteditable="true"][g_editable="true"]'
+
+const TOGGLE_CLASS = 'mailpulse-toggle'
+const BANNER_CLASS = 'mailpulse-banner'
+
+/** Nearest ancestor of `el` that contains a message body = that compose window. */
+export function findComposeRoot(el) {
+  let node = el instanceof Element ? el : null
+  while (node && node !== document.body) {
+    if (node.querySelector(BODY)) return node
+    node = node.parentElement
+  }
+  return null
+}
+
+// Query inside the compose root; if Gmail keeps the field slightly outside our detected root,
+// climb a few levels (never into an ancestor that holds more than one compose body).
+function queryAll(root, selector) {
+  let node = root
+  for (let i = 0; i < 4 && node && node !== document.body; i++) {
+    if (node.querySelectorAll(BODY).length > 1) break
+    const found = node.querySelectorAll(selector)
+    if (found.length) return [...found]
+    node = node.parentElement
+  }
+  return []
+}
+
+const EMAIL_RE = /[^\s<>,;"']+@[^\s<>,;"']+\.[^\s<>,;"']+/g
+
+export function readCompose(root) {
+  const body = root.querySelector(BODY)
+
+  const subject =
+    queryAll(root, 'input[name="subjectbox"], input[aria-label="Subject"]').find((n) => n.value)
+      ?.value ||
+    root.closest('.nH')?.querySelector('h2.hP')?.textContent ||
+    ''
+
+  const recipients = new Set()
+  queryAll(root, 'input[name="to"], textarea[name="to"]').forEach((n) => {
+    ;(n.value.match(EMAIL_RE) || []).forEach((s) => recipients.add(s))
+  })
+  queryAll(root, '[data-hovercard-id*="@"], span[email], [email]').forEach((n) => {
+    const email = n.getAttribute('data-hovercard-id') || n.getAttribute('email')
+    if (email && email.includes('@')) recipients.add(email)
+  })
+  // Chips that are still being typed live in the To combobox.
+  queryAll(root, 'input[aria-label^="To"], textarea[aria-label^="To"]').forEach((n) => {
+    ;(n.value.match(EMAIL_RE) || []).forEach((s) => recipients.add(s))
+  })
+
+  return { body, subject: subject.trim(), recipient: [...recipients].join(', ') }
+}
+
+export function isTrackingOn(root) {
+  const input = root.querySelector(`.${TOGGLE_CLASS} input`)
+  return !input || input.checked
+}
+
+export function showBanner(root, text) {
+  clearBanner(root)
+  const banner = document.createElement('div')
+  banner.className = BANNER_CLASS
+  banner.textContent = text
+  banner.style.cssText =
+    'margin:6px 12px;padding:6px 10px;border-radius:6px;background:#fef2f2;color:#991b1b;font:12px system-ui,sans-serif;'
+  const toggle = root.querySelector(`.${TOGGLE_CLASS}`)
+  const host = toggle?.parentElement?.closest('table, div') || root
+  host.insertAdjacentElement('afterend', banner)
+}
+
+export function clearBanner(root) {
+  root.querySelectorAll(`.${BANNER_CLASS}`).forEach((n) => n.remove())
+}
+
+// One stylesheet for every compose toggle. Everything is scoped under .mailpulse-toggle and resets
+// the properties Gmail's blue Send group could otherwise leak into it.
+function injectToggleStyles() {
+  if (document.getElementById('mailpulse-toggle-styles')) return
+  const style = document.createElement('style')
+  style.id = 'mailpulse-toggle-styles'
+  style.textContent = `
+    .mailpulse-toggle{display:inline-flex;align-items:center;gap:6px;margin:0 10px 0 0;padding:4px 8px 4px 8px;
+      border:1px solid #dadce0;border-radius:999px;background:#fff;box-shadow:none;color:#5f6368;
+      font:500 12px/1 'Google Sans',system-ui,sans-serif;cursor:pointer;user-select:none;white-space:nowrap;vertical-align:middle;position:relative}
+    .mailpulse-toggle:hover{background:#f6f8fc}
+    .mailpulse-toggle input{position:absolute;opacity:0;width:0;height:0;margin:0;pointer-events:none}
+    .mailpulse-toggle .mp-icon{display:inline-flex;color:#9aa0a6}
+    .mailpulse-toggle .mp-text{color:#5f6368}
+    .mailpulse-toggle .mp-track{position:relative;width:26px;height:14px;border-radius:999px;background:#bdc1c6;transition:background .15s}
+    .mailpulse-toggle .mp-track::after{content:'';position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#fff;transition:transform .15s}
+    .mailpulse-toggle input:checked ~ .mp-icon{color:#16a34a}
+    .mailpulse-toggle input:checked ~ .mp-text{color:#137333}
+    .mailpulse-toggle input:checked ~ .mp-track{background:#16a34a}
+    .mailpulse-toggle input:checked ~ .mp-track::after{transform:translateX(12px)}
+  `
+  document.head.appendChild(style)
+}
+
+async function trackByDefault() {
+  const { trackByDefault: v } = await chrome.storage.local.get('trackByDefault')
+  return v !== false
+}
+
+async function decorate(sendBtn) {
+  if (sendBtn.dataset.mailpulse) return
+  const root = findComposeRoot(sendBtn)
+  if (!root || root.querySelector(`.${TOGGLE_CLASS}`)) return
+  sendBtn.dataset.mailpulse = '1'
+
+  const label = document.createElement('label')
+  label.className = TOGGLE_CLASS
+  label.title = 'MailPulse: detect when this email is opened (approximate). Click to turn on/off for this email.'
+  injectToggleStyles()
+  const input = document.createElement('input')
+  input.type = 'checkbox'
+  input.checked = await trackByDefault()
+  input.addEventListener('change', () => clearBanner(root))
+  const icon = document.createElement('span')
+  icon.className = 'mp-icon'
+  icon.innerHTML =
+    `<svg width="18" height="10" viewBox="0 0 21 11" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${CHECK}"/><path d="${CHECK}" transform="translate(${CHECK_SHIFT} 0)"/></svg>`
+  const text = document.createElement('span')
+  text.className = 'mp-text'
+  text.textContent = 'MailPulse'
+  const track = document.createElement('span')
+  track.className = 'mp-track'
+  label.append(input, icon, text, track)
+  // Insert OUTSIDE Gmail's Send split-button group (Send + dropdown arrow), so the group keeps its
+  // own blue pill look. Fall back to just before the button if the group has no parent.
+  const group = sendBtn.parentElement
+  if (group?.parentElement && group.parentElement !== root) {
+    group.parentElement.insertBefore(label, group)
+  } else {
+    sendBtn.before(label)
+  }
+}
+
+export function observeComposeWindows() {
+  const scan = () => document.querySelectorAll(SEND_BUTTON).forEach(decorate)
+  scan()
+  new MutationObserver(scan).observe(document.body, { childList: true, subtree: true })
+}

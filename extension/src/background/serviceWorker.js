@@ -1,0 +1,208 @@
+import { DASHBOARD_URL, createTracking, getOverview } from '../shared/api.js'
+import { getPrefs } from '../shared/notifPrefs.js'
+
+const POLL_ALARM = 'mailpulse-poll'
+const ICON = 'public/icon.png'
+const HOUR = 3_600_000
+
+// ---------- overview cache (shared by the Gmail widget, sent-list marks and popup) ----------
+let cache = { at: 0, data: null }
+
+async function fetchOverview({ force = false } = {}) {
+  if (!force && cache.data && Date.now() - cache.at < 8_000) return cache.data
+  const data = await getOverview()
+  cache = { at: Date.now(), data }
+  return data
+}
+
+// ---------- notifications + badge ----------
+const parts = (item) => (item.recipient || '').split(',').map((s) => s.trim()).filter(Boolean)
+
+function who(item) {
+  const list = parts(item)
+  return list.length > 1 ? `Your email to ${list[0]} +${list.length - 1}` : list[0] || 'A recipient'
+}
+
+const subjectOf = (item) => `“${item.subject || '(no subject)'}”`
+
+const TEXT = {
+  first: (i) => ({ title: 'Open detected', message: `${who(i)} may have opened ${subjectOf(i)}` }),
+  multiple: (i) => ({ title: 'Opened multiple times', message: `${who(i)}: ${subjectOf(i)} has ${i.openCount} open signals` }),
+  reopened: (i) => ({ title: 'Opened again', message: `${who(i)} reopened ${subjectOf(i)} after a long time` }),
+  notOpened: (i, hours) => ({ title: 'Not opened yet', message: `${subjectOf(i)} to ${parts(i)[0] || 'recipient'} has no open detected after ${hours}h` }),
+}
+
+/** Works out which notifications are due, according to the user's preferences. */
+function detectEvents(items, state, prefs, baseline) {
+  const events = []
+  const now = Date.now()
+
+  for (const item of items) {
+    const prev = state.emails[item.id]
+
+    if (!baseline) {
+      if (prev) {
+        if (item.openCount > prev.count) {
+          if (prev.count === 0) {
+            if (prefs.firstOpen) events.push({ kind: 'first', item })
+          } else {
+            const gap = new Date(item.lastOpenedAt) - new Date(prev.lastOpenedAt)
+            if (prefs.reopened && gap > 24 * HOUR) events.push({ kind: 'reopened', item })
+            else if (prefs.multipleOpens && item.openCount >= 3 && prev.count < 3) events.push({ kind: 'multiple', item })
+          }
+        }
+      } else if (item.openCount > 0 && prefs.firstOpen) {
+        events.push({ kind: 'first', item }) // new email that was already opened between two polls
+      }
+
+      // "Not opened after N hours": only inside the 24h window after the threshold (no flood of old mail).
+      const age = now - new Date(item.sentAt).getTime()
+      const limit = prefs.notOpenedHours * HOUR
+      if (prefs.notOpened && item.openCount === 0 && age > limit && age < limit + 24 * HOUR && !state.notOpened[item.id]) {
+        events.push({ kind: 'notOpened', item })
+        state.notOpened[item.id] = true
+      }
+    }
+    state.emails[item.id] = { count: item.openCount, lastOpenedAt: item.lastOpenedAt }
+  }
+  return events
+}
+
+/** True when a Gmail tab is the active tab of the focused window AND the in-Gmail widget is shown. */
+async function userIsLookingAtGmailWithWidget() {
+  // lastFocusedWindow alone is not enough: if the user is in another app (ChatGPT, etc.) Chrome still
+  // reports its last window. `focused` is true only while Chrome itself has OS focus.
+  const win = await chrome.windows.getLastFocused({ populate: true })
+  if (!win?.focused) return false
+  const tab = win.tabs?.find((t) => t.active)
+  if (!tab?.url?.startsWith('https://mail.google.com/')) return false
+  const { showWidget } = await chrome.storage.local.get('showWidget')
+  return showWidget !== false
+}
+
+async function notifyGmailTabs() {
+  const tabs = await chrome.tabs.query({ url: 'https://mail.google.com/*' })
+  for (const t of tabs) {
+    // Tabs without our content script (e.g. just opened) reject; that's fine.
+    chrome.tabs.sendMessage(t.id, { type: 'OVERVIEW_CHANGED' }).catch(() => {})
+  }
+}
+
+async function checkForNewOpens() {
+  let data
+  try {
+    data = await fetchOverview({ force: true })
+  } catch (err) {
+    console.warn('[MailPulse] open check failed:', err?.message)
+    chrome.action.setBadgeText({ text: '' })
+    return
+  }
+
+  const { notifState, seenAt } = await chrome.storage.local.get(['notifState', 'seenAt'])
+  const baseline = !notifState // first run: remember what exists, don't notify for old opens
+  const state = notifState || { emails: {}, notOpened: {} }
+  const prefs = await getPrefs()
+
+  const unique = new Map()
+  for (const item of [...data.recent, ...data.activity]) unique.set(item.id, item)
+  const before = Object.fromEntries(Object.entries(state.emails).map(([id, v]) => [id, v.count]))
+  const events = detectEvents([...unique.values()], state, prefs, baseline)
+  await chrome.storage.local.set({ notifState: state })
+
+  // Any open-count change: tell the open Gmail tabs to redraw their ✓ / ✓✓ marks now (no 15s wait).
+  if ([...unique.values()].some((i) => before[i.id] !== i.openCount)) notifyGmailTabs()
+
+  // If the user is already looking at Gmail and the in-Gmail toast is on, skip the Chrome popup (no duplicate).
+  // Otherwise (Gmail in background / widget hidden / other app) the Chrome notification is the only signal.
+  const seeingItInGmail = await userIsLookingAtGmailWithWidget()
+  if (events.length) {
+    for (const { kind, item } of events.slice(0, 3)) {
+      if (seeingItInGmail && kind !== 'notOpened') continue
+      const text = TEXT[kind](item, prefs.notOpenedHours)
+      chrome.notifications.create(`${kind}-${item.id}-${item.openCount}`, {
+        type: 'basic',
+        iconUrl: chrome.runtime.getURL(ICON),
+        requireInteraction: true, // stays on screen until the user closes it
+        priority: 2,
+        ...text,
+      })
+    }
+  }
+
+  // Badge = opens since you last looked at the widget / popup.
+  const since = seenAt ? new Date(seenAt).getTime() : 0
+  const unseen = data.activity.filter((a) => a.lastOpenedAt && new Date(a.lastOpenedAt).getTime() > since).length
+  chrome.action.setBadgeBackgroundColor({ color: '#16a34a' })
+  chrome.action.setBadgeText({ text: unseen ? String(unseen) : '' })
+}
+
+function ensureAlarm() {
+  chrome.alarms.get(POLL_ALARM, (a) => {
+    if (!a) chrome.alarms.create(POLL_ALARM, { periodInMinutes: 0.5 })
+  })
+}
+
+chrome.runtime.onInstalled.addListener((details) => {
+  ensureAlarm()
+  checkForNewOpens()
+  // First install: start the onboarding flow (Connect Gmail -> Pricing -> Gmail).
+  if (details.reason === 'install') {
+    chrome.tabs.create({ url: `${DASHBOARD_URL}/getting-started?source=extension` })
+  }
+})
+chrome.runtime.onStartup.addListener(() => {
+  ensureAlarm()
+  checkForNewOpens()
+})
+chrome.alarms.onAlarm.addListener((a) => a.name === POLL_ALARM && checkForNewOpens())
+ensureAlarm()
+
+chrome.notifications.onClicked.addListener(() => {
+  chrome.tabs.create({ url: 'https://mail.google.com/' })
+})
+
+// ---------- messages from content scripts / popup ----------
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  // The content script runs on mail.google.com where CORS blocks our API; the service worker has
+  // host permission for the API origin, so it makes the requests.
+  if (msg?.type === 'CREATE_TRACKING') {
+    createTracking({ recipient: msg.recipient, subject: msg.subject })
+      .then((data) => {
+        cache = { at: 0, data: null } // new email -> refresh marks quickly
+        sendResponse({ ok: true, trackingId: data.trackingId, pixelUrl: data.pixelUrl })
+      })
+      .catch((err) => sendResponse({ ok: false, code: err.code, error: err.message }))
+    return true
+  }
+
+  if (msg?.type === 'GET_OVERVIEW') {
+    fetchOverview({ force: !!msg.force })
+      .then((data) => sendResponse({ ok: true, data }))
+      .catch((err) => sendResponse({ ok: false, code: err.code, error: err.message }))
+    return true
+  }
+
+  // Gmail tab asks for an immediate check (fast path while Gmail is open; the alarm is the backup).
+  if (msg?.type === 'CHECK_OPENS') {
+    checkForNewOpens()
+      .catch(() => {})
+      .finally(() => sendResponse({ ok: true }))
+    return true
+  }
+
+  if (msg?.type === 'MARK_SEEN') {
+    chrome.storage.local.set({ seenAt: Date.now() }).then(() => {
+      chrome.action.setBadgeText({ text: '' })
+      sendResponse({ ok: true })
+    })
+    return true
+  }
+})
+
+// Signing in/out (dashboard bridge or popup) invalidates the cache and refreshes right away.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.auth) {
+    cache = { at: 0, data: null }
+    checkForNewOpens()
+  }
+})
