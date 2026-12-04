@@ -20,7 +20,7 @@ button.link.inline { padding: 0; text-decoration: underline; }
 .warn-icon { width: 34px; height: 34px; border-radius: 50%; background: #fee2e2; color: #dc2626; display: grid; place-items: center; font-weight: 800; font-size: 18px; }
 .btn.black { background: #0b0b0b; width: 100%; margin-top: 6px; }
 
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
 .stats div { background: #f9fafb; border: 1px solid #eef0f2; border-radius: 12px; padding: 10px 6px; text-align: center; }
 .stats b { display: block; font-size: 20px; }
 .stats span { font-size: 11px; color: #6b7280; }

@@ -16,3 +16,20 @@ export default function OpenLine({ item, maybe = false }) {
     </>
   )
 }
+
+/** "<name> clicked a link in your email" – same honesty rules as OpenLine. */
+export function ClickLine({ item, maybe = false }) {
+  const r = recipientInfo(item.recipient)
+  if (r.multiple) {
+    return (
+      <>
+        A link in your email to <b>{r.first}</b> +{r.others} {maybe ? 'may have been' : 'was'} clicked
+      </>
+    )
+  }
+  return (
+    <>
+      <b>{r.first || 'Someone'}</b> {maybe ? 'may have clicked' : 'clicked'} a link in your email
+    </>
+  )
+}

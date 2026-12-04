@@ -20,8 +20,11 @@ export function loadConfig(env = process.env) {
       env.GOOGLE_CLIENT_ID && !env.GOOGLE_CLIENT_ID.startsWith('replace_with') ? env.GOOGLE_CLIENT_ID : '',
     jwtSecret: env.JWT_SECRET || 'dev-only-insecure-secret-change-me',
     jwtExpiresIn: env.JWT_EXPIRES_IN || '7d',
-    // Pixel hits this soon after sending are ignored (sender's own client loading the image).
-    ignoreOpensWithinSeconds: num(env.IGNORE_OPENS_WITHIN_SECONDS, 5),
+    // Gmail loads the tracking image by itself about 10–40s after delivery, before anyone opens
+    // the email. Hits inside this window are not opens. A later load (the real open) still counts.
+    ignoreOpensWithinSeconds: num(env.IGNORE_OPENS_WITHIN_SECONDS, 15),
+    // Link scanners fetch links in the first few seconds. A person can still click after that.
+    ignoreClicksWithinSeconds: num(env.IGNORE_CLICKS_WITHIN_SECONDS, 5),
     // Data retention: records/events are auto-deleted after this many days.
     retentionDays: num(env.RETENTION_DAYS, 365),
     pixelRateLimitPerMinute: num(env.PIXEL_RATE_LIMIT_PER_MINUTE, 600),

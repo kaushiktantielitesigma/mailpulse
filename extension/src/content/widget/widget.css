@@ -34,7 +34,7 @@
 .btn.ghost { background: #f3f4f6; color: #374151; }
 .icon-btn { border: 0; background: transparent; cursor: pointer; font-size: 16px; color: #6b7280; padding: 2px 6px; }
 
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 4px 16px 12px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 4px 16px 12px; }
 .stat { background: #f9fafb; border: 1px solid #eef0f2; border-radius: 12px; padding: 10px 6px; text-align: center; }
 .stat b { display: block; font-size: 20px; line-height: 1.1; }
 .stat span { font-size: 11px; color: #6b7280; }

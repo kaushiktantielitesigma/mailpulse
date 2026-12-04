@@ -13,6 +13,15 @@ const trackingSchema = new mongoose.Schema(
     firstOpenedAt: { type: Date, default: null },
     lastOpenedAt: { type: Date, default: null },
     openCount: { type: Number, default: 0 },
+    clickCount: { type: Number, default: 0 },
+    firstClickedAt: { type: Date, default: null },
+    lastClickedAt: { type: Date, default: null },
+    // Direct Gmail link to this sent message (saved by the extension from Gmail's own thread id).
+    gmailLink: { type: String, default: '', maxlength: 300 },
+    // While the sender reads their own sent email in Gmail, pixel hits inside [senderViewFrom, senderViewUntil]
+    // are Gmail loading the image for the sender, not the recipient: they are ignored (not counted, no alert).
+    senderViewFrom: { type: Date, default: null },
+    senderViewUntil: { type: Date, default: null },
   },
   { timestamps: true },
 )

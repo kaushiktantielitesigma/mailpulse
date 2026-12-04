@@ -5,6 +5,7 @@ import { config } from './config/env.js'
 import authRoutes from './routes/auth.routes.js'
 import trackingRoutes from './routes/tracking.routes.js'
 import pixelRoutes from './routes/pixel.routes.js'
+import clickRoutes from './routes/click.routes.js'
 import { errorHandler, notFound } from './middleware/error.js'
 
 export function createApp() {
@@ -17,6 +18,8 @@ export function createApp() {
 
   // Public pixel: no CORS, no auth, no body parsing.
   app.use('/track', pixelRoutes)
+  // Public tracked-link redirect: token only, no CORS, no auth.
+  app.use('/l', clickRoutes)
 
   // Private API: explicit CORS allowlist (Bearer tokens, no cookies, no wildcard).
   const allowed = new Set([config.clientUrl, ...config.extraOrigins])
@@ -29,7 +32,7 @@ export function createApp() {
         cb(null, false)
       },
     }),
-    express.json({ limit: '20kb' }),
+    express.json({ limit: '150kb' }), // a send can carry up to 30 links of up to 2 kB each
   )
   app.use('/api/auth', authRoutes)
   app.use('/api/tracking', trackingRoutes)

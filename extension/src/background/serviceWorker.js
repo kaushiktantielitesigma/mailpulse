@@ -1,4 +1,4 @@
-import { DASHBOARD_URL, createTracking, getOverview } from '../shared/api.js'
+import { DASHBOARD_URL, createTracking, getOverview, markSenderView, saveGmailLink } from '../shared/api.js'
 import { getPrefs } from '../shared/notifPrefs.js'
 
 const POLL_ALARM = 'mailpulse-poll'
@@ -29,6 +29,10 @@ const TEXT = {
   first: (i) => ({ title: 'Open detected', message: `${who(i)} may have opened ${subjectOf(i)}` }),
   multiple: (i) => ({ title: 'Opened multiple times', message: `${who(i)}: ${subjectOf(i)} has ${i.openCount} open signals` }),
   reopened: (i) => ({ title: 'Opened again', message: `${who(i)} reopened ${subjectOf(i)} after a long time` }),
+  click: (i) => ({
+    title: 'Link clicked',
+    message: `${who(i)} may have clicked a link in ${subjectOf(i)}`,
+  }),
   notOpened: (i, hours) => ({ title: 'Not opened yet', message: `${subjectOf(i)} to ${parts(i)[0] || 'recipient'} has no open detected after ${hours}h` }),
 }
 
@@ -41,6 +45,10 @@ function detectEvents(items, state, prefs, baseline) {
     const prev = state.emails[item.id]
 
     if (!baseline) {
+      // Link clicks: notify only on the FIRST click of an email. Old emails that already had clicks
+      // (state saved before this rule, so `prev.clicks` is missing) are treated as known, not new.
+      const knownClicks = prev ? prev.clicks ?? item.clickCount ?? 0 : 0
+      if (prefs.linkClicks && (item.clickCount ?? 0) > 0 && knownClicks === 0) events.push({ kind: 'click', item })
       if (prev) {
         if (item.openCount > prev.count) {
           if (prev.count === 0) {
@@ -63,7 +71,7 @@ function detectEvents(items, state, prefs, baseline) {
         state.notOpened[item.id] = true
       }
     }
-    state.emails[item.id] = { count: item.openCount, lastOpenedAt: item.lastOpenedAt }
+    state.emails[item.id] = { count: item.openCount, lastOpenedAt: item.lastOpenedAt, clicks: item.clickCount ?? 0 }
   }
   return events
 }
@@ -104,13 +112,13 @@ async function checkForNewOpens() {
   const prefs = await getPrefs()
 
   const unique = new Map()
-  for (const item of [...data.recent, ...data.activity]) unique.set(item.id, item)
-  const before = Object.fromEntries(Object.entries(state.emails).map(([id, v]) => [id, v.count]))
+  for (const item of [...data.recent, ...data.activity, ...(data.clicks || [])]) unique.set(item.id, item)
+  const before = Object.fromEntries(Object.entries(state.emails).map(([id, v]) => [id, `${v.count}:${v.clicks ?? 0}`]))
   const events = detectEvents([...unique.values()], state, prefs, baseline)
   await chrome.storage.local.set({ notifState: state })
 
-  // Any open-count change: tell the open Gmail tabs to redraw their ✓ / ✓✓ marks now (no 15s wait).
-  if ([...unique.values()].some((i) => before[i.id] !== i.openCount)) notifyGmailTabs()
+  // Any open/click-count change: tell the open Gmail tabs to redraw their marks now (no 15s wait).
+  if ([...unique.values()].some((i) => before[i.id] !== `${i.openCount}:${i.clickCount ?? 0}`)) notifyGmailTabs()
 
   // If the user is already looking at Gmail and the in-Gmail toast is on, skip the Chrome popup (no duplicate).
   // Otherwise (Gmail in background / widget hidden / other app) the Chrome notification is the only signal.
@@ -119,7 +127,24 @@ async function checkForNewOpens() {
     for (const { kind, item } of events.slice(0, 3)) {
       if (seeingItInGmail && kind !== 'notOpened') continue
       const text = TEXT[kind](item, prefs.notOpenedHours)
-      chrome.notifications.create(`${kind}-${item.id}-${item.openCount}`, {
+      // One Chrome notification per email for its first click (fixed id, so it can't repeat).
+      const id = kind === 'click' ? `click-${item.id}` : `${kind}-${item.id}-${item.openCount}`
+      const openedAt =
+        kind === 'click'
+          ? item.lastClickedAt || item.firstClickedAt
+          : kind === 'first'
+            ? item.firstOpenedAt || item.lastOpenedAt
+            : item.lastOpenedAt
+      const notifAt = new Date()
+      console.log('[MailPulse notif]', {
+        kind,
+        subject: item.subject,
+        recipient: item.recipient,
+        receiverOpenedAt: openedAt ? new Date(openedAt).toLocaleTimeString() : '—',
+        chromeNotifAt: notifAt.toLocaleTimeString(),
+        delaySec: openedAt ? `${((notifAt.getTime() - new Date(openedAt).getTime()) / 1000).toFixed(1)}s` : '—',
+      })
+      chrome.notifications.create(id, {
         type: 'basic',
         iconUrl: chrome.runtime.getURL(ICON),
         requireInteraction: true, // stays on screen until the user closes it
@@ -166,11 +191,25 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   // The content script runs on mail.google.com where CORS blocks our API; the service worker has
   // host permission for the API origin, so it makes the requests.
   if (msg?.type === 'CREATE_TRACKING') {
-    createTracking({ recipient: msg.recipient, subject: msg.subject })
+    createTracking({ recipient: msg.recipient, subject: msg.subject, links: msg.links })
       .then((data) => {
         cache = { at: 0, data: null } // new email -> refresh marks quickly
-        sendResponse({ ok: true, trackingId: data.trackingId, pixelUrl: data.pixelUrl })
+        sendResponse({ ok: true, trackingId: data.trackingId, pixelUrl: data.pixelUrl, linkUrls: data.linkUrls || [] })
       })
+      .catch((err) => sendResponse({ ok: false, code: err.code, error: err.message }))
+    return true
+  }
+
+  if (msg?.type === 'SAVE_GMAIL_LINK') {
+    saveGmailLink(msg.trackingId, { base: msg.base, messageId: msg.messageId })
+      .then(() => sendResponse({ ok: true }))
+      .catch((err) => sendResponse({ ok: false, code: err.code, error: err.message }))
+    return true
+  }
+
+  if (msg?.type === 'SENDER_VIEW') {
+    markSenderView(msg.trackingId, { closing: !!msg.closing })
+      .then(() => sendResponse({ ok: true }))
       .catch((err) => sendResponse({ ok: false, code: err.code, error: err.message }))
     return true
   }

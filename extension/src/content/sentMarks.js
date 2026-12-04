@@ -5,6 +5,7 @@
 import { subscribe } from './overviewClient.js'
 import { normalizeSubject, timeAgo } from '../shared/format.js'
 import { CHECK, CHECK_SHIFT } from '../shared/mark.js'
+import { syncGmailLinks } from './gmailLink.js'
 
 const MARK = 'mailpulse-mark'
 const LOOK = 'line4' // bump when the mark's look changes, so old marks redraw
@@ -21,8 +22,10 @@ function markIcon(opened) {
 }
 
 let index = new Map()
+let latestRecent = []
 
 function rebuildIndex(data) {
+  latestRecent = data?.recent || []
   index = new Map()
   for (const email of data?.recent || []) {
     const key = normalizeSubject(email.subject)
@@ -30,15 +33,23 @@ function rebuildIndex(data) {
   }
 }
 
+const clicksText = (email) => (email.clickCount > 0 ? `${email.clickCount} click${email.clickCount > 1 ? 's' : ''}` : '')
+
 function describe(email) {
+  const clicks = clicksText(email) ? ` · ${clicksText(email)}` : ''
   if (email.openCount > 0) {
     const times = email.openCount > 1 ? `${email.openCount} opens` : '1 open'
-    return `MailPulse: open detected · ${times} · last ${timeAgo(email.lastOpenedAt)} (approximate)`
+    return `MailPulse: open detected · ${times}${clicks} · last ${timeAgo(email.lastOpenedAt)} (approximate)`
   }
+  if (email.clickCount > 0) return `MailPulse: link clicked${clicks} (approximate)`
   return 'MailPulse: tracked · no open detected yet'
 }
 
 function decorateRows() {
+  if (!showMarks) {
+    clearMarks()
+    return
+  }
   document.querySelectorAll('tr.zA').forEach((row) => {
     const subjectEl = row.querySelector('.bog')
     const existing = row.querySelector(`.${MARK}`)
@@ -48,8 +59,9 @@ function decorateRows() {
       existing?.remove()
       return
     }
-    const opened = email.openCount > 0
-    const stamp = `${LOOK}:${opened ? 2 : 1}:${email.openCount}:${email.lastOpenedAt}`
+    // A click also means the email was read (even if the image was blocked), so it earns the green ✓✓.
+    const opened = email.openCount > 0 || email.clickCount > 0
+    const stamp = `${LOOK}:${opened ? 2 : 1}:${email.openCount}:${email.lastOpenedAt}:${email.clickCount ?? 0}`
     if (existing && existing.dataset.stamp === stamp) return
 
     const el = existing || document.createElement('span')
@@ -57,25 +69,57 @@ function decorateRows() {
     el.dataset.stamp = stamp
     el.title = describe(email)
     el.style.cssText = 'display:inline-flex;align-items:center;margin-right:6px;vertical-align:-3px;line-height:0;flex:none;background:none;border:0;padding:0;'
-    el.innerHTML = markIcon(opened)
+    const clicks = clicksText(email)
+    el.innerHTML = markIcon(opened) + (clicks ? `<span style="margin-left:4px;font:500 10px/1 system-ui,sans-serif;color:#137333;line-height:1;white-space:nowrap">· ${clicks}</span>` : '')
     if (!existing) subjectEl.before(el)
   })
 }
 
-let scheduled = false
+let showMarks = true
+let rafPending = false
+let linksScheduled = false
+
+// Re-draw marks on the very next animation frame so Gmail replacing a row after Send never blinks.
 function schedule() {
-  if (scheduled) return
-  scheduled = true
-  setTimeout(() => {
-    scheduled = false
-    decorateRows()
-  }, 250)
+  if (!rafPending) {
+    rafPending = true
+    requestAnimationFrame(() => {
+      rafPending = false
+      decorateRows()
+    })
+  }
+  if (!linksScheduled) {
+    linksScheduled = true
+    setTimeout(() => {
+      linksScheduled = false
+      syncGmailLinks(latestRecent)
+    }, 250)
+  }
+}
+
+function clearMarks() {
+  document.querySelectorAll(`.${MARK}`).forEach((el) => el.remove())
 }
 
 export function installSentMarks() {
   subscribe((state) => {
     rebuildIndex(state.data)
     decorateRows()
+    syncGmailLinks(latestRecent)
   })
+  try {
+    chrome.storage.local.get('showSentMarks', (d) => {
+      showMarks = d.showSentMarks !== false
+      if (!showMarks) clearMarks()
+    })
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local' || !changes.showSentMarks) return
+      showMarks = changes.showSentMarks.newValue !== false
+      if (showMarks) decorateRows()
+      else clearMarks()
+    })
+  } catch {
+    /* extension context gone */
+  }
   new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true })
 }

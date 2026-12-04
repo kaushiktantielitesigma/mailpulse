@@ -62,6 +62,8 @@ export function readCompose(root) {
 }
 
 export function isTrackingOn(root) {
+  // Switch hidden: follow the saved default instead of a checkbox that is not on screen.
+  if (root.dataset.mailpulseSilent) return root.dataset.mailpulseSilent !== 'off'
   const input = root.querySelector(`.${TOGGLE_CLASS} input`)
   return !input || input.checked
 }
@@ -106,15 +108,39 @@ function injectToggleStyles() {
   document.head.appendChild(style)
 }
 
-async function trackByDefault() {
-  const { trackByDefault: v } = await chrome.storage.local.get('trackByDefault')
-  return v !== false
+let showToggle = true
+let trackDefault = true
+
+function loadComposeFlags() {
+  try {
+    chrome.storage.local.get(['showComposeToggle', 'trackByDefault'], (d) => {
+      showToggle = d.showComposeToggle !== false
+      trackDefault = d.trackByDefault !== false
+      document.querySelectorAll(SEND_BUTTON).forEach(decorate)
+    })
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local' || (!changes.showComposeToggle && !changes.trackByDefault)) return
+      if (changes.showComposeToggle) showToggle = changes.showComposeToggle.newValue !== false
+      if (changes.trackByDefault) trackDefault = changes.trackByDefault.newValue !== false
+      document.querySelectorAll(SEND_BUTTON).forEach(decorate)
+    })
+  } catch {
+    /* extension context gone */
+  }
 }
 
-async function decorate(sendBtn) {
-  if (sendBtn.dataset.mailpulse) return
+function decorate(sendBtn) {
   const root = findComposeRoot(sendBtn)
-  if (!root || root.querySelector(`.${TOGGLE_CLASS}`)) return
+  if (!root) return
+  const existing = root.querySelector(`.${TOGGLE_CLASS}`)
+  if (!showToggle) {
+    existing?.remove()
+    delete sendBtn.dataset.mailpulse
+    root.dataset.mailpulseSilent = trackDefault ? 'on' : 'off'
+    return
+  }
+  delete root.dataset.mailpulseSilent
+  if (sendBtn.dataset.mailpulse || existing) return
   sendBtn.dataset.mailpulse = '1'
 
   const label = document.createElement('label')
@@ -123,7 +149,7 @@ async function decorate(sendBtn) {
   injectToggleStyles()
   const input = document.createElement('input')
   input.type = 'checkbox'
-  input.checked = await trackByDefault()
+  input.checked = trackDefault
   input.addEventListener('change', () => clearBanner(root))
   const icon = document.createElement('span')
   icon.className = 'mp-icon'
@@ -146,6 +172,7 @@ async function decorate(sendBtn) {
 }
 
 export function observeComposeWindows() {
+  loadComposeFlags()
   const scan = () => document.querySelectorAll(SEND_BUTTON).forEach(decorate)
   scan()
   new MutationObserver(scan).observe(document.body, { childList: true, subtree: true })

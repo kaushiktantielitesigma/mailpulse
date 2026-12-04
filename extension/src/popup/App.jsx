@@ -78,6 +78,7 @@ export default function App() {
               <div><b>{stats.total}</b><span>Tracked</span></div>
               <div className="green"><b>{stats.opened}</b><span>Opens detected</span></div>
               <div><b>{stats.openRate}%</b><span>Open rate</span></div>
+              <div><b>{stats.totalClicks ?? 0}</b><span>Link clicks</span></div>
             </div>
           )}
 
@@ -89,7 +90,7 @@ export default function App() {
                 <span className="avatar">{(a.recipient || '?').replace(/[^a-z0-9]/gi, '').charAt(0).toUpperCase() || '?'}</span>
                 <div className="grow">
                   <div className="line"><OpenLine item={a} /></div>
-                  <div className="sub">{a.subject || '(no subject)'} · {timeAgo(a.lastOpenedAt)}{a.openCount > 1 ? ` · ${a.openCount} opens` : ''}</div>
+                  <div className="sub">{a.subject || '(no subject)'} · {timeAgo(a.lastOpenedAt)}{a.openCount > 1 ? ` · ${a.openCount} opens` : ''}{a.clickCount > 0 ? ` · ${a.clickCount} click${a.clickCount > 1 ? 's' : ''}` : ''}</div>
                 </div>
               </li>
             ))}

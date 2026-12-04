@@ -23,14 +23,17 @@ export async function pixel(req, res) {
     if (!TOKEN_FORMAT.test(token)) return res.status(200).end(PIXEL)
 
     const tracking = await Tracking.findOne({ trackingTokenHash: hashTrackingToken(token) })
-      .select('_id sentAt')
+      .select('_id sentAt senderViewFrom senderViewUntil')
       .lean()
 
     // Unknown token -> same response, nothing revealed.
     if (tracking) {
       const now = new Date()
       const tooSoon = now - tracking.sentAt < config.ignoreOpensWithinSeconds * 1000
-      if (!tooSoon) {
+      // The sender is reading their own sent email in Gmail: that load is not an open by the recipient.
+      const senderReading =
+        !!tracking.senderViewFrom && !!tracking.senderViewUntil && now >= tracking.senderViewFrom && now <= tracking.senderViewUntil
+      if (!tooSoon && !senderReading) {
         await OpenEvent.create({ trackingId: tracking._id, occurredAt: now, requestKind: 'pixel' })
         // Atomic: firstOpenedAt is set only once, never overwritten.
         await Tracking.updateOne(

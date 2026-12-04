@@ -3,11 +3,16 @@ import {
   createTracking,
   deleteTracking,
   getActivity,
+  getFeed,
+  getInsights,
   getOverview,
   getStats,
   getTracking,
   getTrackingEvents,
+  getTrackingLinks,
   listTracking,
+  saveGmailLink,
+  senderView,
 } from '../controllers/tracking.controller.js'
 import { listContacts } from '../controllers/contacts.controller.js'
 import { requireAuth } from '../middleware/auth.js'
@@ -21,9 +26,14 @@ router.get('/', listTracking)
 router.get('/stats', getStats)
 router.get('/activity', getActivity)
 router.get('/overview', getOverview)
+router.get('/feed', getFeed)
+router.get('/insights', getInsights)
 router.get('/contacts', listContacts)
 router.get('/:id', getTracking)
 router.get('/:id/events', getTrackingEvents)
+router.get('/:id/links', getTrackingLinks)
+router.post('/:id/gmail-link', saveGmailLink)
+router.post('/:id/sender-view', senderView)
 router.delete('/:id', deleteTracking)
 
 export default router

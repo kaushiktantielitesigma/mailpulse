@@ -53,10 +53,9 @@ export default function NotificationSettings({ onClose, welcome }) {
             <span>are <b>reopened</b> after a long period (24h+)</span>
           </label>
 
-          <label className="opt off">
-            <input type="checkbox" disabled />
-            <span>have <b>links clicked</b> for the first time</span>
-            <em>Soon</em>
+          <label className="opt">
+            <input type="checkbox" checked={prefs.linkClicks} onChange={(e) => set('linkClicks', e.target.checked)} />
+            <span>have a <b>link clicked</b> for the first time</span>
           </label>
           <label className="opt off">
             <input type="checkbox" disabled />

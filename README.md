@@ -64,6 +64,8 @@ Google sign-in uses identity only (email); MailPulse never requests access to re
 - Stat cards (tracked, opens, open rate, not opened), search, status filter, sort (newest / recently opened), pagination.
 - Click an email for details: first/last open, open signals, **timeline**, delete record.
 - **Latest activity** feed and a **Contacts** page (per-recipient emails sent, opens, last contacted, last open).
+- **Link click tracking** (a "Pro" feature in the plan, free for everyone during early access): when you send, every web link in the email is replaced by a MailPulse redirect (`/l/<token>`). A click is recorded and the recipient is sent on to the original page. Shown in Latest activity (**Clicks** tab), Email tracking (**Clicked emails** tab + Clicks column), the email drawer (links with click counts), My performance (click-through rate, clicks per day, most clicked links), the Gmail widget and Chrome notifications ("have a link clicked" option).
+- **Latest activity**, **Email tracking** and **My performance** have their own URLs (`/latest-activity[/opens|/clicks]`, `/email-tracking[/opened|/unopened|/clicked]`, `/my-performance`). In production, serve `index.html` for all these paths (SPA fallback).
 - Multi-recipient emails: a pixel cannot tell *who* opened, so the UI says "Your email to X +N was opened" and per-contact opens are only counted for single-recipient emails.
 
 ## Using it
@@ -77,6 +79,14 @@ Google sign-in uses identity only (email); MailPulse never requests access to re
 automatically. The URL changes on every server restart, so emails sent before a restart will no longer
 register opens. (ngrok's free plan does not work: its browser-warning page blocks mail image proxies.)
 For production set `API_BASE_URL=https://your-api` and `USE_TUNNEL=false`.
+
+### Link tracking: how it works and its limits
+
+- The destination URL is stored **on the server** next to an opaque per-link token; `/l/<token>` never reads a URL from the request, so it cannot be used as an open redirect. Only `http(s)` links are tracked (`mailto:`, `tel:`, `javascript:`, anchors and links back to this server are left alone). Up to 30 links per email.
+- **The tracked link host must stay reachable.** Rewritten links point at `API_BASE_URL` (the Cloudflare tunnel in dev). If the tunnel/server is down or the URL changes, recipients of *old* emails get a "link no longer available" page instead of the destination. Use a stable, permanent HTTPS domain in production before using link tracking for real mail.
+- Clicks store only a timestamp and the link (no IP, no device). A click also marks the email as read, even if the image was blocked, but it is not added to the open count.
+- Clicks are approximate: corporate scanners and link-preview bots often click links automatically. Clicks within a few seconds of sending, and duplicate hits on the same link within 3 seconds, are ignored. With several recipients we cannot tell who clicked.
+- Recipients see the MailPulse URL when hovering a link (the visible link text is unchanged). Turn the per-email MailPulse switch off to send an email without any tracking.
 
 ## Production notes
 

@@ -5,6 +5,7 @@ export const DEFAULT_PREFS = {
   notOpenedHours: 24,
   multipleOpens: true, // 3+ open signals
   reopened: true, // opened again after 24h+
+  linkClicks: true, // a recipient clicked a link in the email
 }
 
 export async function getPrefs() {

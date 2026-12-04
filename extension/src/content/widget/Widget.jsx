@@ -3,7 +3,7 @@ import { DASHBOARD_URL } from '../../shared/api.js'
 import { timeAgo } from '../../shared/format.js'
 import Logo from '../../shared/Logo.jsx'
 import { markSeen, refresh, subscribe } from '../overviewClient.js'
-import OpenLine from '../../shared/OpenLine.jsx'
+import OpenLine, { ClickLine } from '../../shared/OpenLine.jsx'
 import NotificationSettings from './NotificationSettings.jsx'
 
 const who = (item) => item.recipient?.split(',')[0]?.trim() || 'Someone'
@@ -20,6 +20,7 @@ export default function Widget() {
   const [open, setOpen] = useState(false)
   const [toast, setToast] = useState(null)
   const [hidden, setHidden] = useState(false)
+  const [showToast, setShowToast] = useState(true)
   const [trackByDefault, setTrackByDefault] = useState(true)
   const [seenAt, setSeenAt] = useState(0)
   const [prefsOpen, setPrefsOpen] = useState(false)
@@ -28,9 +29,10 @@ export default function Widget() {
 
   // settings
   useEffect(() => {
-    chrome.storage.local.get(['showWidget', 'trackByDefault', 'seenAt', 'welcome']).then((d) => {
+    chrome.storage.local.get(['showWidget', 'trackByDefault', 'showGmailToast', 'seenAt', 'welcome']).then((d) => {
       setHidden(d.showWidget === false)
       setTrackByDefault(d.trackByDefault !== false)
+      setShowToast(d.showGmailToast !== false)
       setSeenAt(d.seenAt || 0)
       if (d.welcome) { // just finished onboarding: welcome + notification setup, once
         setWelcome(true)
@@ -41,6 +43,7 @@ export default function Widget() {
       if (area !== 'local') return
       if (changes.showWidget) setHidden(changes.showWidget.newValue === false)
       if (changes.trackByDefault) setTrackByDefault(changes.trackByDefault.newValue !== false)
+      if (changes.showGmailToast) setShowToast(changes.showGmailToast.newValue !== false)
       if (changes.seenAt) setSeenAt(changes.seenAt.newValue || 0)
       if (changes.welcome?.newValue) { setWelcome(true); setPrefsOpen(true) }
     }
@@ -51,9 +54,15 @@ export default function Widget() {
   // toast when a NEW open appears while Gmail is open (first load only sets the baseline)
   useEffect(() => {
     if (!data) return
-    const counts = Object.fromEntries([...data.recent, ...data.activity].map((e) => [e.id, e.openCount]))
+    const all = [...data.recent, ...data.activity, ...(data.clicks || [])]
+    const counts = {
+      opens: Object.fromEntries(all.map((e) => [e.id, e.openCount])),
+      clicks: Object.fromEntries(all.map((e) => [e.id, e.clickCount ?? 0])),
+    }
     if (previous.current) {
-      const fresh = data.activity.find((a) => a.openCount > (previous.current[a.id] ?? 0))
+      const freshOpen = data.activity.find((a) => a.openCount > (previous.current.opens[a.id] ?? 0))
+      const freshClick = (data.clicks || []).find((c) => (c.clickCount ?? 0) > (previous.current.clicks[c.id] ?? 0))
+      const fresh = freshClick ? { ...freshClick, toastKind: 'click' } : freshOpen ? { ...freshOpen, toastKind: 'open' } : null
       if (fresh) {
         setToast(fresh)
         setTimeout(() => setToast((t) => (t?.id === fresh.id ? null : t)), 9000)
@@ -91,7 +100,25 @@ export default function Widget() {
   }
 
   // The welcome/notification modal is shown even if the floating button is hidden.
-  if (hidden) return prefsOpen ? <NotificationSettings welcome={welcome} onClose={closePrefs} /> : null
+  const toastEl = showToast && !open && toast ? (
+    <div className="toast" onClick={hidden ? undefined : toggleOpen}>
+      <div className="avatar">{initial(toast)}</div>
+      <div>
+        <div className="tt">{toast.toastKind === 'click' ? 'Link clicked' : 'Open detected'}</div>
+        <div className="tb">{toast.toastKind === 'click' ? <ClickLine item={toast} maybe /> : <OpenLine item={toast} maybe />}</div>
+        <div className="ts">{toast.subject || '(no subject)'}</div>
+      </div>
+    </div>
+  ) : null
+
+  if (hidden) {
+    return (
+      <>
+        {prefsOpen && <NotificationSettings welcome={welcome} onClose={closePrefs} />}
+        {toastEl}
+      </>
+    )
+  }
 
   const stats = data?.stats
   const signedOut = code === 'NOT_SIGNED_IN'
@@ -119,6 +146,7 @@ export default function Widget() {
               <div className="stat"><b>{stats.total}</b><span>Tracked</span></div>
               <div className="stat green"><b>{stats.opened}</b><span>Opens detected</span></div>
               <div className="stat"><b>{stats.openRate}%</b><span>Open rate</span></div>
+              <div className="stat"><b>{stats.totalClicks ?? 0}</b><span>Link clicks</span></div>
             </div>
           )}
 
@@ -135,6 +163,7 @@ export default function Widget() {
                       <div className="meta">
                         {timeAgo(a.lastOpenedAt)}
                         {a.openCount > 1 ? ` · ${a.openCount} opens` : ''}
+                        {a.clickCount > 0 ? ` · ${a.clickCount} click${a.clickCount > 1 ? 's' : ''}` : ''}
                       </div>
                     </div>
                   </li>
@@ -143,6 +172,24 @@ export default function Widget() {
             ) : (
               <div className="empty">{loaded ? 'No opens detected yet.' : 'Loading…'}</div>
             ))}
+
+          {!signedOut && data?.clicks?.length > 0 && (
+            <>
+              <div className="section">Latest link clicks</div>
+              <ul className="list">
+                {data.clicks.slice(0, 5).map((c) => (
+                  <li className="item" key={c.id}>
+                    <div className="avatar">{initial(c)}</div>
+                    <div>
+                      <div className="who"><ClickLine item={c} /></div>
+                      <div className="sub">{c.subject || '(no subject)'}</div>
+                      <div className="meta">{timeAgo(c.lastClickedAt)} · {c.clickCount} click{c.clickCount > 1 ? 's' : ''}</div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
 
           <div className="foot">
             <label className="row">
@@ -163,16 +210,7 @@ export default function Widget() {
         </div>
       )}
 
-      {!open && toast && (
-        <div className="toast" onClick={toggleOpen}>
-          <div className="avatar">{initial(toast)}</div>
-          <div>
-            <div className="tt">Open detected</div>
-            <div className="tb"><OpenLine item={toast} maybe /></div>
-            <div className="ts">{toast.subject || '(no subject)'}</div>
-          </div>
-        </div>
-      )}
+      {toastEl}
 
       <button className="launcher" onClick={toggleOpen} aria-label="MailPulse activity">
         <Logo width={26} />

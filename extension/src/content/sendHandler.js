@@ -7,6 +7,8 @@ import {
   showBanner,
 } from './composeObserver.js'
 import { hasPixel, injectPixel } from './pixelInjector.js'
+import { collectLinks, rewriteLinks } from './linkRewriter.js'
+import { API_BASE_URL } from '../shared/api.js'
 
 // Per compose window state. WeakMap -> no leaks, no token mixing between windows.
 const states = new WeakMap()
@@ -15,9 +17,9 @@ const stateFor = (root) => {
   return states.get(root)
 }
 
-function requestTracking(recipient, subject) {
+function requestTracking(recipient, subject, links) {
   return new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage({ type: 'CREATE_TRACKING', recipient, subject }, (res) => {
+    chrome.runtime.sendMessage({ type: 'CREATE_TRACKING', recipient, subject, links }, (res) => {
       if (chrome.runtime.lastError) return reject(new Error('MailPulse extension was reloaded. Refresh Gmail.'))
       if (!res?.ok) return reject(new Error(res?.error || 'Tracking failed'))
       resolve(res)
@@ -58,7 +60,10 @@ function intercept(root, sendBtn, event) {
   ;(async () => {
     try {
       if (!body) throw new Error('Plain-text compose mode is not supported for tracking.')
-      const { pixelUrl } = await requestTracking(recipient, subject)
+      // Link click tracking: swap the web links for MailPulse redirect URLs (links stay visually unchanged).
+      const links = collectLinks(body, API_BASE_URL)
+      const { pixelUrl, linkUrls } = await requestTracking(recipient, subject, links)
+      if (links.length && linkUrls?.length) rewriteLinks(body, linkUrls)
       if (!injectPixel(body, pixelUrl)) throw new Error('Could not insert the tracking pixel.')
       state.processing = false
       fireSend(sendBtn) // pixel is now present -> our handler lets this one through

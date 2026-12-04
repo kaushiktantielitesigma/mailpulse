@@ -70,8 +70,30 @@ export async function authedGet(path) {
 /** Stats + latest opens + recent emails, in one call. */
 export const getOverview = () => authedGet('/api/tracking/overview')
 
+/** Saves the Gmail message link of a sent email (owner only; the server accepts only mail.google.com URLs). */
+export async function saveGmailLink(trackingId, { base, messageId }) {
+  const auth = await getAuth()
+  if (!auth?.token) throw Object.assign(new Error('Not signed in.'), { code: 'NOT_SIGNED_IN' })
+  return request(`/api/tracking/${encodeURIComponent(trackingId)}/gmail-link`, {
+    method: 'POST',
+    body: { base, messageId },
+    token: auth.token,
+  })
+}
+
+/** The owner is reading (heartbeat) or has left (closing) their own sent email; the server ignores pixel loads meanwhile. */
+export async function markSenderView(trackingId, { closing = false } = {}) {
+  const auth = await getAuth()
+  if (!auth?.token) throw Object.assign(new Error('Not signed in.'), { code: 'NOT_SIGNED_IN' })
+  return request(`/api/tracking/${encodeURIComponent(trackingId)}/sender-view`, {
+    method: 'POST',
+    body: closing ? { closing: true } : {},
+    token: auth.token,
+  })
+}
+
 /** Creates the tracking record. Throws if not signed in or the API fails. */
-export async function createTracking({ recipient, subject }) {
+export async function createTracking({ recipient, subject, links = [] }) {
   const auth = await getAuth()
   if (!auth?.token) {
     const err = new Error('Not signed in to MailPulse. Click the extension icon to sign in.')
@@ -79,7 +101,7 @@ export async function createTracking({ recipient, subject }) {
     throw err
   }
   try {
-    return await request('/api/tracking', { method: 'POST', body: { recipient, subject }, token: auth.token })
+    return await request('/api/tracking', { method: 'POST', body: { recipient, subject, links }, token: auth.token })
   } catch (err) {
     if (err.status === 401) {
       await clearAuth()

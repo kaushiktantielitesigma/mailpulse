@@ -13,7 +13,7 @@ const PLANS = [
     price: '$0',
     sub: 'forever, no card needed',
     tagline: 'Everything you need to see who opens your emails.',
-    features: ['Open detection with ✓✓ marks in Gmail', 'Dashboard, activity feed & timeline', 'Contacts view', 'Desktop & in-Gmail notifications', 'Per-email tracking switch', 'No ads or signature added to your emails'],
+    features: ['Open detection with ✓✓ marks in Gmail', 'Dashboard, activity feed & timeline', 'Contacts view', 'Desktop & in-Gmail notifications', 'Link click tracking (Pro feature, free during early access)', 'Per-email tracking switch', 'No ads or signature added to your emails'],
     cta: 'Start for free',
     available: true,
   },
@@ -45,13 +45,17 @@ const COMPARE = [
   ['Dashboard, activity & timeline', true, true, true],
   ['Contacts view', true, true, true],
   ['Notifications', true, true, true],
-  ['Link click tracking', false, 'soon', 'soon'],
+  ['Link click tracking (Pro)', 'early', 'soon', 'soon'],
   ['Email templates', false, 'soon', 'soon'],
   ['Follow-up reminders', false, 'soon', 'soon'],
   ['Shared team dashboard', false, false, 'soon'],
 ]
 
-const Cell = ({ v }) => (v === true ? <span className="yes">✓</span> : v === 'soon' ? <span className="soon">Soon</span> : <span className="no">–</span>)
+const Cell = ({ v }) =>
+  v === true ? <span className="yes">✓</span>
+    : v === 'soon' ? <span className="soon">Soon</span>
+    : v === 'early' ? <span className="yes" title="Free during early access">✓ <em className="soon">early access</em></span>
+    : <span className="no">–</span>
 
 export default function Pricing() {
   const [busy, setBusy] = useState(false)
