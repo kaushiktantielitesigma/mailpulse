@@ -3,53 +3,9 @@ import { getAuth, selectPlan } from '../services/api.js'
 import { sendAuthToExtension } from '../services/extensionBridge.js'
 import { navigate } from '../router.js'
 import BrandHeader, { StepDots } from '../components/BrandHeader.jsx'
+import { COMPARE, PLANS } from '../planData.js'
 
 export const GMAIL_URL = 'https://mail.google.com/mail/u/0/#inbox'
-
-const PLANS = [
-  {
-    id: 'free',
-    name: 'Free',
-    price: '$0',
-    sub: 'forever, no card needed',
-    tagline: 'Everything you need to see who opens your emails.',
-    features: ['Open detection with ✓✓ marks in Gmail', 'Dashboard, activity feed & timeline', 'Contacts view', 'Desktop & in-Gmail notifications', 'Link click tracking (Pro feature, free during early access)', 'Per-email tracking switch', 'No ads or signature added to your emails'],
-    cta: 'Start for free',
-    available: true,
-  },
-  {
-    id: 'pro',
-    name: 'Pro',
-    price: 'Coming soon',
-    sub: 'planned',
-    tagline: 'For people who follow up a lot.',
-    features: ['Everything in Free', 'Link click tracking', 'Email templates', 'Follow-up reminders'],
-    cta: 'Coming soon',
-    available: false,
-  },
-  {
-    id: 'team',
-    name: 'Team',
-    price: 'Coming soon',
-    sub: 'planned',
-    tagline: 'For teams that share outreach.',
-    features: ['Everything in Pro', 'Shared team dashboard', 'Team analytics', 'Admin controls'],
-    cta: 'Coming soon',
-    available: false,
-  },
-]
-
-const COMPARE = [
-  ['Email open detection', true, true, true],
-  ['✓ / ✓✓ marks in Gmail', true, true, true],
-  ['Dashboard, activity & timeline', true, true, true],
-  ['Contacts view', true, true, true],
-  ['Notifications', true, true, true],
-  ['Link click tracking (Pro)', 'early', 'soon', 'soon'],
-  ['Email templates', false, 'soon', 'soon'],
-  ['Follow-up reminders', false, 'soon', 'soon'],
-  ['Shared team dashboard', false, false, 'soon'],
-]
 
 const Cell = ({ v }) =>
   v === true ? <span className="yes">✓</span>
@@ -75,7 +31,10 @@ export default function Pricing() {
       const auth = await selectPlan('free')
       sendAuthToExtension(auth, { welcome: true }) // extension shows its welcome + notification setup in Gmail
       setRedirecting(true)
-      setTimeout(() => window.location.assign(GMAIL_URL), 900)
+      // Same tab → Gmail only. Do not open the dashboard after onboarding.
+      window.setTimeout(() => {
+        window.location.replace(GMAIL_URL)
+      }, 600)
     } catch (err) {
       setError(err.status === 401 ? 'Your session expired. Please sign in again.' : err.message)
       setBusy(false)
@@ -86,7 +45,7 @@ export default function Pricing() {
 
   return (
     <div className="mk-page">
-      <BrandHeader />
+      <BrandHeader home={false} />
       <main className="mk-wide">
         <StepDots step={2} />
         <h1 className="mk-title">Choose the plan that best fits your needs</h1>

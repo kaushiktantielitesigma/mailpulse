@@ -97,5 +97,16 @@ For production set `API_BASE_URL=https://your-api` and `USE_TUNNEL=false`.
 
 ## Accuracy
 
-"Open detected" = the tracking image was requested. Not proof a human read the email (blocked images,
-Gmail/Apple proxies, scanners, caching).
+"Open detected" = a qualifying tracking-image request after Sender View, scanner/legacy-bot filters,
+and a **short** delivery quiet window (`IGNORE_OPENS_WITHIN_SECONDS` /
+`IGNORE_PROXY_OPENS_WITHIN_SECONDS`, default **5s**). It is **not** proof a human read the email.
+
+Raw pixel hits are always stored and classified. Only `open_detected` updates `openCount` /
+`firstOpenedAt` and drives open notifications / Gmail ✓✓ marks. Gmail often loads the pixel when
+the thread is opened (so inbox-only stays quiet); named scanners and legacy bot UAs are still
+ignored. A long proxy mute is intentionally avoided so immediate opens can notify like typical
+tracking tools — at the cost of occasional false opens if something fetches the image without a
+manual open.
+
+**CC / multiple recipients:** one shared pixel cannot tell *which* To/Cc address opened. Notifications
+say someone among the recipients may have opened, not a specific person.

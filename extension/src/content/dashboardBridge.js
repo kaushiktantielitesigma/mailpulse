@@ -9,7 +9,7 @@ const reply = (type, extra = {}) => window.postMessage({ source: FROM_EXT, type,
 
 const PREF_KEYS = ['firstOpen', 'notOpened', 'multipleOpens', 'reopened', 'linkClicks']
 const HOURS = [6, 12, 24, 48, 72]
-const DEFAULT_PREFS = { firstOpen: true, notOpened: false, notOpenedHours: 24, multipleOpens: true, reopened: true, linkClicks: true }
+const DEFAULT_PREFS = { firstOpen: true, notOpened: false, notOpenedHours: 24, multipleOpens: false, reopened: false, linkClicks: true }
 
 const BOOL_KEYS = ['trackByDefault', 'showWidget', 'showComposeToggle', 'showSentMarks', 'showGmailToast']
 

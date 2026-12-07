@@ -2,6 +2,7 @@ import mongoose from 'mongoose'
 import { z } from 'zod'
 import Tracking from '../models/Tracking.js'
 import OpenEvent from '../models/OpenEvent.js'
+import PixelHitEvent from '../models/PixelHitEvent.js'
 import { config } from '../config/env.js'
 import Link from '../models/Link.js'
 import ClickEvent from '../models/ClickEvent.js'
@@ -225,6 +226,7 @@ export async function deleteTracking(req, res) {
   if (!tracking) return res.status(404).json({ error: 'Not found' })
   await Promise.all([
     OpenEvent.deleteMany({ trackingId: tracking._id }),
+    PixelHitEvent.deleteMany({ trackingId: tracking._id }),
     ClickEvent.deleteMany({ trackingId: tracking._id }),
     Link.deleteMany({ trackingId: tracking._id }),
   ])

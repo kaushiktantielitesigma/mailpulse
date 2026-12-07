@@ -1,10 +1,20 @@
 import { navigate } from '../router.js'
+import BrandLogo from './BrandLogo.jsx'
 
-export default function BrandHeader({ right }) {
+/** Onboarding pages pass home={false} so the logo does not jump into the dashboard mid-flow. */
+export default function BrandHeader({ right, home = true }) {
   return (
     <header className="mk-header">
-      <a href="/" className="brand-link" onClick={(e) => { e.preventDefault(); navigate('/') }}>
-        <span className="logo">✓✓</span> MailPulse
+      <a
+        href={home ? '/' : undefined}
+        className="brand-link"
+        onClick={(e) => {
+          e.preventDefault()
+          if (home) navigate('/')
+        }}
+      >
+        <BrandLogo variant="icon" size="md" />
+        MailPulse
       </a>
       <div>{right}</div>
     </header>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-// Tiny History-API router (no dependency): /, /getting-started, /pricing
+// Tiny History-API router (no dependency): /, /getting-started, /pricing, /plans
 
 export function navigate(path, { replace = false } = {}) {
   window.history[replace ? 'replaceState' : 'pushState']({}, '', path)

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { navigate, useLocation } from '../router.js'
-import { fetchFeed } from '../services/api.js'
+import { fetchFeed, getAuth } from '../services/api.js'
 import { usePolling } from '../hooks.js'
 import { getSeenAt, markSeen } from '../seen.js'
 import LatestActivity from './LatestActivity.jsx'
@@ -9,6 +9,7 @@ import MyPerformance from './MyPerformance.jsx'
 import Contacts from './Contacts.jsx'
 import Settings from './Settings.jsx'
 import Avatar from '../components/Avatar.jsx'
+import BrandLogo from '../components/BrandLogo.jsx'
 import { getUiPrefs } from '../uiPrefs.js'
 
 // Every page (and every tab inside it) has its own URL, so a refresh stays where you were.
@@ -28,7 +29,7 @@ function parse(pathname) {
   if (a === 'email-tracking' && ['', 'opened', 'unopened', 'clicked'].includes(b)) return { page: 'emails', tab: b }
   if (a === 'my-performance' && !b) return { page: 'performance' }
   if (a === 'contacts' && !b) return { page: 'contacts' }
-  if (a === 'settings' && ['', 'gmail', 'notifications', 'account'].includes(b)) return { page: 'settings', tab: b || 'gmail' }
+  if (a === 'settings' && ['', 'gmail', 'notifications', 'account', 'plan'].includes(b)) return { page: 'settings', tab: b || 'gmail' }
   return null
 }
 
@@ -96,7 +97,9 @@ export default function Dashboard({ email, onLogout }) {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand"><span className="logo">✓✓</span> MailPulse</div>
+        <div className="brand">
+          <BrandLogo variant="full" size="md" className="brand-sidebar-logo" />
+        </div>
         <nav>
           {NAV.map((n) => (
             <a key={n.id} href={n.path} className={route.page === n.id ? 'active' : ''} aria-current={route.page === n.id ? 'page' : undefined} onClick={go(n.path)}>
@@ -122,12 +125,27 @@ export default function Dashboard({ email, onLogout }) {
 
       <main className="main">
         <header className="topbar">
-          <h1>{current.label}</h1>
-          {ui.showSignalNote && route.page !== 'settings' && (
-            <span className="muted small">
-              “Open detected” is an approximate signal: images can be blocked, cached or preloaded by mail clients and scanners.
-            </span>
-          )}
+          <div className="topbar-left">
+            <h1>{current.label}</h1>
+            {ui.showSignalNote && route.page !== 'settings' && (
+              <p className="muted small topbar-note">
+                “Open detected” is approximate — images can be blocked, cached, or preloaded.
+              </p>
+            )}
+          </div>
+          <div className="topbar-right" aria-label="Plan">
+            <a href="/plans" className="btn upgrade" onClick={go('/plans')} title="View plans and pricing">
+              Plans &amp; pricing
+            </a>
+            <a
+              href="/settings/plan"
+              className="plan-pill"
+              title="Your current plan — open Settings"
+              onClick={go('/settings/plan')}
+            >
+              {(getAuth()?.plan || 'free') === 'free' ? 'Free' : getAuth()?.plan}
+            </a>
+          </div>
         </header>
         {route.page === 'activity' && <LatestActivity tab={route.tab} onUnauthorized={onLogout} />}
         {route.page === 'emails' && <EmailTracking tab={route.tab} onUnauthorized={onLogout} />}

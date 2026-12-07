@@ -12,7 +12,10 @@ const trackingSchema = new mongoose.Schema(
     sentAt: { type: Date, required: true },
     firstOpenedAt: { type: Date, default: null },
     lastOpenedAt: { type: Date, default: null },
+    // Qualifying / classified opens only (not raw pixel hits).
     openCount: { type: Number, default: 0 },
+    // Every valid pixel request, including pending / sender_view / automated.
+    pixelHitCount: { type: Number, default: 0 },
     clickCount: { type: Number, default: 0 },
     firstClickedAt: { type: Date, default: null },
     lastClickedAt: { type: Date, default: null },

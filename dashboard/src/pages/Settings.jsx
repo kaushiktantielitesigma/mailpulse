@@ -1,15 +1,24 @@
 import { useEffect, useState } from 'react'
 import { navigate } from '../router.js'
+import { getAuth } from '../services/api.js'
 import { getExtensionSettings, setExtensionSettings } from '../services/extensionBridge.js'
 import { getUiPrefs, setUiPrefs } from '../uiPrefs.js'
+import { COMPARE, PLANS } from '../planData.js'
 
 const HOURS = [6, 12, 24, 48, 72]
-const DEFAULT_PREFS = { firstOpen: true, notOpened: false, notOpenedHours: 24, multipleOpens: true, reopened: true, linkClicks: true }
+const DEFAULT_PREFS = { firstOpen: true, notOpened: false, notOpenedHours: 24, multipleOpens: false, reopened: false, linkClicks: true }
 const TABS = [
   ['gmail', 'Gmail'],
   ['notifications', 'Notifications'],
   ['account', 'Account'],
+  ['plan', 'Plan'],
 ]
+
+const PlanCell = ({ v }) =>
+  v === true ? <span className="yes">✓</span>
+    : v === 'soon' ? <span className="soon">Soon</span>
+    : v === 'early' ? <span className="yes" title="Free during early access">✓ <em className="soon">early access</em></span>
+    : <span className="no">–</span>
 
 function AppearRow({ label, hint, checked, disabled, onChange, preview, extra, dim }) {
   return (
@@ -111,6 +120,7 @@ export default function Settings({ tab = 'gmail' }) {
   const on = (key) => !!ext && ext[key] !== false
   const dim = (checked) => !!ext && !checked
   const section = TABS.some(([id]) => id === tab) ? tab : 'gmail'
+  const currentPlan = getAuth()?.plan || 'free'
 
   return (
     <div className="settings-layout">
@@ -119,7 +129,7 @@ export default function Settings({ tab = 'gmail' }) {
           <a
             key={id}
             href={id === 'gmail' ? '/settings' : `/settings/${id}`}
-            className={section === id ? 'active' : ''}
+            className={`${section === id ? 'active' : ''}${id === 'plan' ? ' plan-link' : ''}`}
             aria-current={section === id ? 'page' : undefined}
             onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return
@@ -128,6 +138,7 @@ export default function Settings({ tab = 'gmail' }) {
             }}
           >
             {label}
+            {id === 'plan' && <span className="plan-chip">{currentPlan === 'free' ? 'Free' : currentPlan}</span>}
           </a>
         ))}
       </nav>
@@ -140,21 +151,26 @@ export default function Settings({ tab = 'gmail' }) {
           {!looking && !ext && <p className="note">The MailPulse extension is not active on this page, so these switches cannot change Gmail yet. Reload the extension, then refresh.</p>}
           <AppearRow
             label="Compose window: MailPulse switch"
-            hint="The switch next to Send. Off hides it; new emails then follow the row below."
+            hint="One switch next to Send in Gmail. Off hides it; new emails then follow the start setting."
             checked={on('showComposeToggle')}
             disabled={locked}
             dim={dim(on('showComposeToggle'))}
             onChange={(v) => saveExt({ showComposeToggle: v })}
-            preview={<ComposePreview on={on('showComposeToggle') && on('trackByDefault')} />}
-          />
-          <AppearRow
-            label="New emails start out tracked"
-            hint="When the compose switch is on, this is how it starts. You can still turn one email off."
-            checked={on('trackByDefault')}
-            disabled={locked}
-            dim={dim(on('trackByDefault'))}
-            onChange={(v) => saveExt({ trackByDefault: v })}
-            preview={<ComposePreview on={on('trackByDefault')} />}
+            extra={(
+              <label className="compose-start">
+                Start
+                <select
+                  aria-label="New emails start tracked or off"
+                  value={on('trackByDefault') ? 'on' : 'off'}
+                  disabled={locked}
+                  onChange={(e) => saveExt({ trackByDefault: e.target.value === 'on' })}
+                >
+                  <option value="on">tracked</option>
+                  <option value="off">off</option>
+                </select>
+              </label>
+            )}
+            preview={<ComposePreview on={on('showComposeToggle') ? on('trackByDefault') : false} />}
           />
           <AppearRow
             label="Sent folder: open marks"
@@ -269,6 +285,59 @@ export default function Settings({ tab = 'gmail' }) {
             onChange={(v) => setUiFlag('showSignalNote', v)}
             preview={<span className="gp-note">Open detected is approximate</span>}
           />
+        </section>
+      )}
+
+      {section === 'plan' && (
+        <section className="appear plan-settings">
+          <h2>Your plan</h2>
+          <p className="muted small">
+            You are on the Free plan. Paid plans are on the way and are not required for the features below.{' '}
+            <a href="/plans" onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return
+              e.preventDefault()
+              navigate('/plans')
+            }}>Open full plans page</a>
+          </p>
+          <div className="plans">
+            {PLANS.map((p) => {
+              const mine = p.id === currentPlan
+              return (
+                <div key={p.id} className={`plan ${mine || p.available ? 'featured' : 'muted-plan'}${mine ? ' current' : ''}`}>
+                  <div className="ribbon">{mine ? 'Your plan' : p.available ? 'Available now' : 'Soon'}</div>
+                  <h3>{p.name}</h3>
+                  <div className="price">{p.price}</div>
+                  <div className="price-sub">{p.sub}</div>
+                  <p className="tagline">{p.tagline}</p>
+                  <button type="button" className={`btn ${mine ? 'black' : 'ghost'} wide`} disabled>
+                    {mine ? 'Current plan' : p.cta}
+                  </button>
+                  <ul>
+                    {p.features.map((f) => {
+                      const live = p.available || f.startsWith('Everything in')
+                      return (
+                        <li key={f} className={live ? '' : 'planned'}>
+                          <span className={live ? 'yes' : 'no'}>{live ? '✓' : '○'}</span> {f}
+                          {!live && <em className="soon">planned</em>}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              )
+            })}
+          </div>
+          <h2 className="mk-h2">Compare plans</h2>
+          <div className="compare">
+            <table>
+              <thead><tr><th>Feature</th><th>Free</th><th>Pro</th><th>Team</th></tr></thead>
+              <tbody>
+                {COMPARE.map(([name, ...cells]) => (
+                  <tr key={name}><td>{name}</td>{cells.map((c, i) => (<td key={i} className="c"><PlanCell v={c} /></td>))}</tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
     </div>

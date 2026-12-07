@@ -3,8 +3,8 @@ export const DEFAULT_PREFS = {
   firstOpen: true, // an email is opened for the first time
   notOpened: false, // an email has not been opened after N hours
   notOpenedHours: 24,
-  multipleOpens: true, // 3+ open signals
-  reopened: true, // opened again after 24h+
+  multipleOpens: false, // 3+ open signals (off by default — re-opens should not spam)
+  reopened: false, // opened again after 24h+ (off by default)
   linkClicks: true, // a recipient clicked a link in the email
 }
 

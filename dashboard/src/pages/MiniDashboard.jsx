@@ -5,6 +5,7 @@ import StatCards from '../components/StatCards.jsx'
 import ActivityFeed from '../components/ActivityFeed.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { timeAgo } from '../utils.js'
+import BrandLogo from '../components/BrandLogo.jsx'
 
 const POLL_MS = 15_000
 
@@ -40,7 +41,7 @@ export default function MiniDashboard({ email, onLogout }) {
   return (
     <div className="mini">
       <header className="mini-top">
-        <div className="brand"><span className="logo">✓✓</span> MailPulse</div>
+        <div className="brand"><BrandLogo variant="full" size="sm" /></div>
         <div className="mini-user">
           <span className="muted small ellipsis" title={email}>{email}</span>
           <button className="link" onClick={onLogout}>Sign out</button>

@@ -12,9 +12,19 @@ export default defineManifest(({ mode }) => {
     name: 'MailPulse',
     version: '1.0.0',
     description: 'Open detection for emails you send from Gmail.',
-    icons: { 128: 'public/icon.png' },
+    icons: {
+      16: 'public/icon-16.png',
+      32: 'public/icon-32.png',
+      48: 'public/icon-48.png',
+      128: 'public/icon-128.png',
+    },
     action: {
-      default_icon: { 128: 'public/icon.png' },
+      default_icon: {
+        16: 'public/icon-16.png',
+        32: 'public/icon-32.png',
+        48: 'public/icon-48.png',
+        128: 'public/icon-128.png',
+      },
       default_popup: 'popup.html',
       default_title: 'MailPulse',
     },

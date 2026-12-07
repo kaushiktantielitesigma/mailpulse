@@ -20,9 +20,12 @@ export function loadConfig(env = process.env) {
       env.GOOGLE_CLIENT_ID && !env.GOOGLE_CLIENT_ID.startsWith('replace_with') ? env.GOOGLE_CLIENT_ID : '',
     jwtSecret: env.JWT_SECRET || 'dev-only-insecure-secret-change-me',
     jwtExpiresIn: env.JWT_EXPIRES_IN || '7d',
-    // Gmail loads the tracking image by itself about 10–40s after delivery, before anyone opens
-    // the email. Hits inside this window are not opens. A later load (the real open) still counts.
-    ignoreOpensWithinSeconds: num(env.IGNORE_OPENS_WITHIN_SECONDS, 15),
+    // Short delivery quiet window for non-proxy hits (default 5s). Stored, not counted.
+    // Competitor-style: keep this short so real opens notify quickly after send.
+    ignoreOpensWithinSeconds: num(env.IGNORE_OPENS_WITHIN_SECONDS, 5),
+    // Same short window for Gmail/Apple image-proxy hits (default 5s). Do not use a long mute
+    // or immediate Gmail opens are missed. Scanners / legacy bot UAs are filtered separately.
+    ignoreProxyOpensWithinSeconds: num(env.IGNORE_PROXY_OPENS_WITHIN_SECONDS, 5),
     // Link scanners fetch links in the first few seconds. A person can still click after that.
     ignoreClicksWithinSeconds: num(env.IGNORE_CLICKS_WITHIN_SECONDS, 5),
     // Data retention: records/events are auto-deleted after this many days.

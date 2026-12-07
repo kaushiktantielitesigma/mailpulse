@@ -26,6 +26,7 @@ export default function Widget() {
   const [prefsOpen, setPrefsOpen] = useState(false)
   const [welcome, setWelcome] = useState(false)
   const previous = useRef(null) // last known openCount per tracked email
+  const toasted = useRef(new Set()) // open:/click: ids already toasted this session
 
   // settings
   useEffect(() => {
@@ -51,7 +52,7 @@ export default function Widget() {
     return () => chrome.storage.onChanged.removeListener(onChange)
   }, [])
 
-  // toast when a NEW open appears while Gmail is open (first load only sets the baseline)
+  // Toast only on first open / first click. Re-opens must not toast again.
   useEffect(() => {
     if (!data) return
     const all = [...data.recent, ...data.activity, ...(data.clicks || [])]
@@ -59,14 +60,41 @@ export default function Widget() {
       opens: Object.fromEntries(all.map((e) => [e.id, e.openCount])),
       clicks: Object.fromEntries(all.map((e) => [e.id, e.clickCount ?? 0])),
     }
-    if (previous.current) {
-      const freshOpen = data.activity.find((a) => a.openCount > (previous.current.opens[a.id] ?? 0))
-      const freshClick = (data.clicks || []).find((c) => (c.clickCount ?? 0) > (previous.current.clicks[c.id] ?? 0))
-      const fresh = freshClick ? { ...freshClick, toastKind: 'click' } : freshOpen ? { ...freshOpen, toastKind: 'open' } : null
-      if (fresh) {
-        setToast(fresh)
-        setTimeout(() => setToast((t) => (t?.id === fresh.id ? null : t)), 9000)
+
+    if (!previous.current) {
+      // Baseline: already-opened emails are marked toasted so they never toast "late".
+      for (const e of all) {
+        if (e.openCount > 0) toasted.current.add(`open:${e.id}`)
+        if ((e.clickCount ?? 0) > 0) toasted.current.add(`click:${e.id}`)
       }
+      previous.current = counts
+      return
+    }
+
+    let fresh = null
+    for (const e of all) {
+      const prevOpen = previous.current.opens[e.id] ?? 0
+      const key = `open:${e.id}`
+      if (prevOpen === 0 && e.openCount > 0 && !toasted.current.has(key)) {
+        toasted.current.add(key)
+        fresh = { ...e, toastKind: 'open' }
+        break
+      }
+    }
+    if (!fresh) {
+      for (const e of all) {
+        const prevClick = previous.current.clicks[e.id] ?? 0
+        const key = `click:${e.id}`
+        if (prevClick === 0 && (e.clickCount ?? 0) > 0 && !toasted.current.has(key)) {
+          toasted.current.add(key)
+          fresh = { ...e, toastKind: 'click' }
+          break
+        }
+      }
+    }
+    if (fresh) {
+      setToast(fresh)
+      setTimeout(() => setToast((t) => (t?.id === fresh.id ? null : t)), 9000)
     }
     previous.current = counts
   }, [data])

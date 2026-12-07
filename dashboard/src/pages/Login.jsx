@@ -1,40 +1,50 @@
-import { useState } from 'react'
-import { authenticate } from '../services/api.js'
+import { useCallback, useState } from 'react'
+import { googleSignIn } from '../services/api.js'
+import { sendAuthToExtension } from '../services/extensionBridge.js'
 import { navigate } from '../router.js'
+import BrandLogo from '../components/BrandLogo.jsx'
+import GoogleButton, { GOOGLE_CLIENT_ID } from '../components/GoogleButton.jsx'
 
 export default function Login({ onSuccess }) {
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const submit = async (e) => {
-    e.preventDefault()
+  const onGoogle = useCallback(async (credential) => {
     setBusy(true)
     setError('')
     try {
-      await authenticate('login', email, password)
+      const auth = await googleSignIn(credential)
+      sendAuthToExtension(auth)
       onSuccess()
     } catch (err) {
       setError(err.message)
-    } finally {
       setBusy(false)
     }
-  }
+  }, [onSuccess])
 
   return (
     <div className="center">
-      <form className="card login" onSubmit={submit}>
-        <h1><span className="logo">✓✓</span> MailPulse</h1>
-        <p className="muted">Sign in to see who opened your emails.</p>
-        <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <input type="password" placeholder="Password (min 8 characters)" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required />
+      <div className="card login">
+        <h1 className="login-brand"><BrandLogo variant="icon" size="lg" /> MailPulse</h1>
+        <p className="muted">Sign in with Google to see who opened your emails.</p>
+        {GOOGLE_CLIENT_ID ? (
+          <>
+            <GoogleButton text="signin_with" onCredential={onGoogle} onError={setError} disabled={busy} />
+            {busy && <p className="muted small">Signing you in…</p>}
+          </>
+        ) : (
+          <div className="error">
+            Google sign-in is not configured. Set VITE_GOOGLE_CLIENT_ID in the dashboard env and restart Vite.
+          </div>
+        )}
         {error && <div className="error">{error}</div>}
-        <button className="btn" disabled={busy}>{busy ? 'Please wait…' : 'Sign in'}</button>
         <button type="button" className="link" onClick={() => navigate('/getting-started')}>
           New to MailPulse? Get started
         </button>
-      </form>
+        <button type="button" className="link" onClick={() => navigate('/')}>
+          Back to home
+        </button>
+      </div>
     </div>
   )
 }

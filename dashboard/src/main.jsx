@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import './styles.css'
 import './onboarding.css'
+import './landing.css'
+import './plans.css'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

@@ -23,6 +23,13 @@ export function createApp() {
 
   // Private API: explicit CORS allowlist (Bearer tokens, no cookies, no wildcard).
   const allowed = new Set([config.clientUrl, ...config.extraOrigins])
+  // Local Vite may open as localhost OR 127.0.0.1; treat them as the same origin in development.
+  if (config.nodeEnv !== 'production') {
+    for (const o of [...allowed]) {
+      if (o.includes('localhost')) allowed.add(o.replace('localhost', '127.0.0.1'))
+      if (o.includes('127.0.0.1')) allowed.add(o.replace('127.0.0.1', 'localhost'))
+    }
+  }
   app.use(
     '/api',
     cors({

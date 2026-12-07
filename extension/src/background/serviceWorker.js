@@ -2,7 +2,7 @@ import { DASHBOARD_URL, createTracking, getOverview, markSenderView, saveGmailLi
 import { getPrefs } from '../shared/notifPrefs.js'
 
 const POLL_ALARM = 'mailpulse-poll'
-const ICON = 'public/icon.png'
+const ICON = 'public/icon-128.png'
 const HOUR = 3_600_000
 
 // ---------- overview cache (shared by the Gmail widget, sent-list marks and popup) ----------
@@ -20,7 +20,8 @@ const parts = (item) => (item.recipient || '').split(',').map((s) => s.trim()).f
 
 function who(item) {
   const list = parts(item)
-  return list.length > 1 ? `Your email to ${list[0]} +${list.length - 1}` : list[0] || 'A recipient'
+  // Shared CC/To pixel cannot tell which address opened — stay honest.
+  return list.length > 1 ? `someone among ${list[0]} +${list.length - 1}` : list[0] || 'A recipient'
 }
 
 const subjectOf = (item) => `“${item.subject || '(no subject)'}”`
@@ -28,7 +29,7 @@ const subjectOf = (item) => `“${item.subject || '(no subject)'}”`
 const TEXT = {
   first: (i) => ({ title: 'Open detected', message: `${who(i)} may have opened ${subjectOf(i)}` }),
   multiple: (i) => ({ title: 'Opened multiple times', message: `${who(i)}: ${subjectOf(i)} has ${i.openCount} open signals` }),
-  reopened: (i) => ({ title: 'Opened again', message: `${who(i)} reopened ${subjectOf(i)} after a long time` }),
+  reopened: (i) => ({ title: 'Opened again', message: `${who(i)} may have reopened ${subjectOf(i)} after a long time` }),
   click: (i) => ({
     title: 'Link clicked',
     message: `${who(i)} may have clicked a link in ${subjectOf(i)}`,
@@ -40,30 +41,43 @@ const TEXT = {
 function detectEvents(items, state, prefs, baseline) {
   const events = []
   const now = Date.now()
+  if (!state.firstNotified) state.firstNotified = {}
+  if (!state.clickNotified) state.clickNotified = {}
 
   for (const item of items) {
     const prev = state.emails[item.id]
 
-    if (!baseline) {
-      // Link clicks: notify only on the FIRST click of an email. Old emails that already had clicks
-      // (state saved before this rule, so `prev.clicks` is missing) are treated as known, not new.
+    if (baseline) {
+      // Remember existing opens/clicks so the next poll does not treat them as brand-new.
+      if (item.openCount > 0) state.firstNotified[item.id] = true
+      if ((item.clickCount ?? 0) > 0) state.clickNotified[item.id] = true
+    } else {
+      // Link clicks: notify only on the FIRST click of an email.
       const knownClicks = prev ? prev.clicks ?? item.clickCount ?? 0 : 0
-      if (prefs.linkClicks && (item.clickCount ?? 0) > 0 && knownClicks === 0) events.push({ kind: 'click', item })
-      if (prev) {
-        if (item.openCount > prev.count) {
-          if (prev.count === 0) {
-            if (prefs.firstOpen) events.push({ kind: 'first', item })
-          } else {
-            const gap = new Date(item.lastOpenedAt) - new Date(prev.lastOpenedAt)
-            if (prefs.reopened && gap > 24 * HOUR) events.push({ kind: 'reopened', item })
-            else if (prefs.multipleOpens && item.openCount >= 3 && prev.count < 3) events.push({ kind: 'multiple', item })
-          }
-        }
-      } else if (item.openCount > 0 && prefs.firstOpen) {
-        events.push({ kind: 'first', item }) // new email that was already opened between two polls
+      if (
+        prefs.linkClicks &&
+        (item.clickCount ?? 0) > 0 &&
+        knownClicks === 0 &&
+        !state.clickNotified[item.id]
+      ) {
+        events.push({ kind: 'click', item })
+        state.clickNotified[item.id] = true
       }
 
-      // "Not opened after N hours": only inside the 24h window after the threshold (no flood of old mail).
+      // First open only (once per email). Re-opens never notify unless prefs reopened/multipleOpens.
+      if (prefs.firstOpen && item.openCount > 0 && !state.firstNotified[item.id]) {
+        const crossedToOpen = !prev || (prev.count === 0 && item.openCount > prev.count)
+        if (crossedToOpen || (!prev && item.openCount > 0)) {
+          events.push({ kind: 'first', item })
+          state.firstNotified[item.id] = true
+        }
+      } else if (prev && item.openCount > prev.count && prev.count > 0) {
+        const gap = new Date(item.lastOpenedAt) - new Date(prev.lastOpenedAt)
+        if (prefs.reopened && gap > 24 * HOUR) events.push({ kind: 'reopened', item })
+        else if (prefs.multipleOpens && item.openCount >= 3 && prev.count < 3) events.push({ kind: 'multiple', item })
+      }
+
+      // "Not opened after N hours": only inside the 24h window after the threshold.
       const age = now - new Date(item.sentAt).getTime()
       const limit = prefs.notOpenedHours * HOUR
       if (prefs.notOpened && item.openCount === 0 && age > limit && age < limit + 24 * HOUR && !state.notOpened[item.id]) {
@@ -120,15 +134,16 @@ async function checkForNewOpens() {
   // Any open/click-count change: tell the open Gmail tabs to redraw their marks now (no 15s wait).
   if ([...unique.values()].some((i) => before[i.id] !== `${i.openCount}:${i.clickCount ?? 0}`)) notifyGmailTabs()
 
-  // If the user is already looking at Gmail and the in-Gmail toast is on, skip the Chrome popup (no duplicate).
-  // Otherwise (Gmail in background / widget hidden / other app) the Chrome notification is the only signal.
+  // First-open Chrome notify always fires (even with Gmail focused) so it cannot be lost if the
+  // in-Gmail toast misses a race. Other kinds still skip when the user is already watching Gmail.
   const seeingItInGmail = await userIsLookingAtGmailWithWidget()
   if (events.length) {
     for (const { kind, item } of events.slice(0, 3)) {
-      if (seeingItInGmail && kind !== 'notOpened') continue
+      if (seeingItInGmail && kind !== 'notOpened' && kind !== 'first') continue
       const text = TEXT[kind](item, prefs.notOpenedHours)
-      // One Chrome notification per email for its first click (fixed id, so it can't repeat).
-      const id = kind === 'click' ? `click-${item.id}` : `${kind}-${item.id}-${item.openCount}`
+      // Stable ids: first/click notify once per email (re-open must not create a new popup).
+      const id =
+        kind === 'click' ? `click-${item.id}` : kind === 'first' ? `first-${item.id}` : `${kind}-${item.id}-${item.openCount}`
       const openedAt =
         kind === 'click'
           ? item.lastClickedAt || item.firstClickedAt
