@@ -1,4 +1,5 @@
 import Tracking from '../models/Tracking.js'
+import RecipientTracking from '../models/RecipientTracking.js'
 import OpenEvent from '../models/OpenEvent.js'
 import PixelHitEvent from '../models/PixelHitEvent.js'
 import { config } from '../config/env.js'
@@ -28,9 +29,33 @@ export async function pixel(req, res) {
     const token = req.params.token
     if (!TOKEN_FORMAT.test(token)) return res.status(200).end(PIXEL)
 
-    const tracking = await Tracking.findOne({ trackingTokenHash: hashTrackingToken(token) })
-      .select('_id sentAt senderViewFrom senderViewUntil')
+    const tokenHash = hashTrackingToken(token)
+
+    // Prefer per-recipient token; fall back to legacy email-level token.
+    let recipient = await RecipientTracking.findOne({ pixelTokenHash: tokenHash })
+      .select('_id emailTrackingId')
       .lean()
+    let tracking = null
+    if (recipient) {
+      tracking = await Tracking.findById(recipient.emailTrackingId)
+        .select('_id sentAt senderViewFrom senderViewUntil')
+        .lean()
+    } else {
+      tracking = await Tracking.findOne({ trackingTokenHash: tokenHash })
+        .select('_id sentAt senderViewFrom senderViewUntil')
+        .lean()
+      if (tracking) {
+        const siblings = await RecipientTracking.find({ emailTrackingId: tracking._id })
+          .select('_id pixelTokenHash')
+          .lean()
+        if (siblings.length === 1) {
+          recipient = siblings[0]
+        } else if (siblings.length > 1) {
+          // Shared To/CC/BCC pixel: count at email level only (cannot tell which address opened).
+          recipient = null
+        }
+      }
+    }
 
     // Unknown token -> same response, nothing revealed.
     if (tracking) {
@@ -46,9 +71,12 @@ export async function pixel(req, res) {
         ignoreProxyOpensWithinSeconds: config.ignoreProxyOpensWithinSeconds,
       })
 
+      const recipientId = recipient?._id || null
+
       // Always preserve the raw hit (including early / sender-view / automated).
       const hit = await PixelHitEvent.create({
         trackingId: tracking._id,
+        recipientTrackingId: recipientId,
         eventType: 'pixel_hit',
         classification: classified.classification,
         occurredAt: now,
@@ -60,9 +88,17 @@ export async function pixel(req, res) {
       })
 
       await Tracking.updateOne({ _id: tracking._id }, { $inc: { pixelHitCount: 1 } })
+      if (recipientId) {
+        await RecipientTracking.updateOne({ _id: recipientId }, { $inc: { pixelHitCount: 1 } })
+      }
 
       if (classified.countsAsOpen) {
-        await OpenEvent.create({ trackingId: tracking._id, occurredAt: now, requestKind: 'pixel' })
+        await OpenEvent.create({
+          trackingId: tracking._id,
+          recipientTrackingId: recipientId,
+          occurredAt: now,
+          requestKind: 'pixel',
+        })
         // Atomic: firstOpenedAt is set only once, never overwritten.
         await Tracking.updateOne(
           { _id: tracking._id, firstOpenedAt: null },
@@ -72,10 +108,25 @@ export async function pixel(req, res) {
           { _id: tracking._id },
           { $inc: { openCount: 1 }, $set: { lastOpenedAt: now } },
         )
+        if (recipientId) {
+          await RecipientTracking.updateOne(
+            { _id: recipientId, firstOpenedAt: null },
+            { $set: { status: 'opened', firstOpenedAt: now } },
+          )
+          await RecipientTracking.updateOne(
+            { _id: recipientId },
+            { $inc: { openCount: 1 }, $set: { lastOpenedAt: now, status: 'opened' } },
+          )
+          // Mark first-open notification eligibility atomically (extension still delivers).
+          await RecipientTracking.updateOne(
+            { _id: recipientId, firstOpenNotified: false, openCount: { $gte: 1 } },
+            { $set: { firstOpenNotified: true } },
+          )
+        }
         // Idempotent marker on this raw event: counted toward open / notification pipeline.
         await PixelHitEvent.updateOne({ _id: hit._id }, { $set: { notificationSent: true } })
         // Earlier early-window hits stay stored; reclassify without duplicating rows.
-        await reclassifyPendingHits(PixelHitEvent, tracking._id, hit._id)
+        await reclassifyPendingHits(PixelHitEvent, tracking._id, hit._id, recipientId)
       }
     }
   } catch (error) {

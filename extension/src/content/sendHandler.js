@@ -17,13 +17,24 @@ const stateFor = (root) => {
   return states.get(root)
 }
 
-function requestTracking(recipient, subject, links) {
+function requestTracking(recipient, subject, links, recipients) {
   return new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage({ type: 'CREATE_TRACKING', recipient, subject, links }, (res) => {
-      if (chrome.runtime.lastError) return reject(new Error('MailPulse extension was reloaded. Refresh Gmail.'))
-      if (!res?.ok) return reject(new Error(res?.error || 'Tracking failed'))
-      resolve(res)
-    })
+    chrome.runtime.sendMessage(
+      {
+        type: 'CREATE_TRACKING',
+        recipient,
+        subject,
+        links,
+        recipients,
+        // Always shared pixel on Send — normal Gmail behavior, no Google OAuth popup.
+        sharedPixel: true,
+      },
+      (res) => {
+        if (chrome.runtime.lastError) return reject(new Error('MailPulse extension was reloaded. Refresh Gmail.'))
+        if (!res?.ok) return reject(new Error(res?.error || 'Tracking failed'))
+        resolve(res)
+      },
+    )
   })
 }
 
@@ -41,7 +52,7 @@ function fireSend(btn) {
 function intercept(root, sendBtn, event) {
   if (!root || !sendBtn) return false
   const state = stateFor(root)
-  const { body, subject, recipient } = readCompose(root)
+  const { body, subject, recipient, recipients } = readCompose(root)
 
   if (!isTrackingOn(root)) return false // tracking off: leave the email completely untouched
   if (hasPixel(body)) return false // pixel already inserted: let Gmail send
@@ -60,17 +71,24 @@ function intercept(root, sendBtn, event) {
   ;(async () => {
     try {
       if (!body) throw new Error('Plain-text compose mode is not supported for tracking.')
-      // Link click tracking: swap the web links for MailPulse redirect URLs (links stay visually unchanged).
       const links = collectLinks(body, API_BASE_URL)
-      const { pixelUrl, linkUrls } = await requestTracking(recipient, subject, links)
+      const people = recipients?.length
+        ? recipients
+        : recipient
+          ? [{ email: recipient.split(',')[0].trim(), type: 'to' }]
+          : []
+      const tracking = await requestTracking(recipient, subject, links, people)
+
+      // Native Gmail Send only — one shared pixel/links for To/CC/BCC (no Google sign-in popup).
+      const pixelUrl = tracking.pixelUrl || tracking.recipients?.[0]?.pixelUrl
+      const linkUrls = tracking.linkUrls || tracking.recipients?.[0]?.linkUrls || []
       if (links.length && linkUrls?.length) rewriteLinks(body, linkUrls)
-      if (!injectPixel(body, pixelUrl)) throw new Error('Could not insert the tracking pixel.')
+      if (!pixelUrl || !injectPixel(body, pixelUrl)) throw new Error('Could not insert the tracking pixel.')
       state.processing = false
-      fireSend(sendBtn) // pixel is now present -> our handler lets this one through
+      fireSend(sendBtn)
     } catch (err) {
       state.processing = false
       state.sendUntrackedOnce = true
-      // No fake success: tell the user, and let them decide.
       showBanner(
         root,
         `MailPulse could not track this email: ${err.message} Click Send again to send it WITHOUT tracking, or untick MailPulse.`,

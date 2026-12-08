@@ -158,17 +158,20 @@ export function classifyPixelHit({
 /**
  * When a later qualifying open is recorded, earlier pending hits stay stored but are
  * marked uncertain (prefetch vs human cannot be proven for those rows).
+ * When recipientTrackingId is set, only that recipient's pending hits are reclassified.
  *
  * @param {import('mongoose').Model} PixelHitEvent
  * @param {import('mongoose').Types.ObjectId} trackingId
  * @param {import('mongoose').Types.ObjectId} exceptId
+ * @param {import('mongoose').Types.ObjectId | null} [recipientTrackingId]
  */
-export async function reclassifyPendingHits(PixelHitEvent, trackingId, exceptId) {
+export async function reclassifyPendingHits(PixelHitEvent, trackingId, exceptId, recipientTrackingId = undefined) {
   await PixelHitEvent.updateMany(
     {
       trackingId,
       classification: CLASSIFICATIONS.PENDING,
       ...(exceptId ? { _id: { $ne: exceptId } } : {}),
+      ...(recipientTrackingId !== undefined ? { recipientTrackingId: recipientTrackingId || null } : {}),
     },
     { $set: { classification: CLASSIFICATIONS.UNCERTAIN } },
   )

@@ -1,6 +1,7 @@
 import mongoose from 'mongoose'
 import { z } from 'zod'
 import Tracking from '../models/Tracking.js'
+import RecipientTracking from '../models/RecipientTracking.js'
 
 const querySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -13,15 +14,48 @@ const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /**
  * Contacts view derived from tracked emails (no mailbox access needed).
- * Open attribution is only made for emails with exactly ONE recipient: with several recipients a
- * pixel request cannot tell us WHO opened it, so those emails count as "contacted" only.
+ * Prefers RecipientTracking for per-recipient open attribution; falls back to the legacy
+ * rule (opens count only when the email string had exactly one recipient).
  */
 export async function listContacts(req, res) {
   const { page, limit, q, filter } = querySchema.parse(req.query)
   const userId = new mongoose.Types.ObjectId(req.user.id)
 
-  const pipeline = [
+  const recipientRows = await RecipientTracking.aggregate([
     { $match: { userId } },
+    {
+      $group: {
+        _id: '$recipientEmail',
+        emailsSent: { $sum: 1 },
+        emailsOpened: { $sum: { $cond: [{ $gt: ['$openCount', 0] }, 1, 0] } },
+        lastContactedAt: { $max: '$createdAt' },
+        lastOpenedAt: { $max: '$lastOpenedAt' },
+      },
+    },
+  ])
+
+  const fromRecipients = new Map(
+    recipientRows.map((r) => [
+      r._id,
+      {
+        email: r._id,
+        emailsSent: r.emailsSent,
+        emailsOpened: r.emailsOpened,
+        lastContactedAt: r.lastContactedAt,
+        lastOpenedAt: r.lastOpenedAt,
+      },
+    ]),
+  )
+
+  // Legacy emails with no RecipientTracking rows still contribute via Tracking.recipient.
+  const trackedWithRecipients = await RecipientTracking.distinct('emailTrackingId', { userId })
+  const legacy = await Tracking.aggregate([
+    {
+      $match: {
+        userId,
+        ...(trackedWithRecipients.length ? { _id: { $nin: trackedWithRecipients } } : {}),
+      },
+    },
     {
       $project: {
         parts: { $split: [{ $toLower: '$recipient' }, ','] },
@@ -45,37 +79,50 @@ export async function listContacts(req, res) {
         lastOpenedAt: { $max: { $cond: ['$single', '$lastOpenedAt', null] } },
       },
     },
-  ]
-
-  const post = []
-  if (q) post.push({ $match: { _id: { $regex: escapeRegex(q.toLowerCase()) } } })
-  if (filter === 'opened') post.push({ $match: { emailsOpened: { $gt: 0 } } })
-  if (filter === 'unopened') post.push({ $match: { emailsOpened: 0 } })
-
-  const [result] = await Tracking.aggregate([
-    ...pipeline,
-    ...post,
-    {
-      $facet: {
-        items: [
-          { $sort: { lastContactedAt: -1, _id: 1 } },
-          { $skip: (page - 1) * limit },
-          { $limit: limit },
-        ],
-        total: [{ $count: 'n' }],
-      },
-    },
   ])
 
-  const total = result.total[0]?.n ?? 0
+  for (const row of legacy) {
+    const existing = fromRecipients.get(row._id)
+    if (!existing) {
+      fromRecipients.set(row._id, {
+        email: row._id,
+        emailsSent: row.emailsSent,
+        emailsOpened: row.emailsOpened,
+        lastContactedAt: row.lastContactedAt,
+        lastOpenedAt: row.lastOpenedAt,
+      })
+      continue
+    }
+    existing.emailsSent += row.emailsSent
+    existing.emailsOpened += row.emailsOpened
+    if (row.lastContactedAt && (!existing.lastContactedAt || row.lastContactedAt > existing.lastContactedAt)) {
+      existing.lastContactedAt = row.lastContactedAt
+    }
+    if (row.lastOpenedAt && (!existing.lastOpenedAt || row.lastOpenedAt > existing.lastOpenedAt)) {
+      existing.lastOpenedAt = row.lastOpenedAt
+    }
+  }
+
+  let items = [...fromRecipients.values()]
+  if (q) {
+    const rx = new RegExp(escapeRegex(q.toLowerCase()), 'i')
+    items = items.filter((c) => rx.test(c.email))
+  }
+  if (filter === 'opened') items = items.filter((c) => c.emailsOpened > 0)
+  if (filter === 'unopened') items = items.filter((c) => c.emailsOpened === 0)
+
+  items.sort((a, b) => {
+    const ta = a.lastContactedAt ? new Date(a.lastContactedAt).getTime() : 0
+    const tb = b.lastContactedAt ? new Date(b.lastContactedAt).getTime() : 0
+    if (tb !== ta) return tb - ta
+    return a.email.localeCompare(b.email)
+  })
+
+  const total = items.length
+  const pageItems = items.slice((page - 1) * limit, page * limit)
+
   res.json({
-    items: result.items.map((c) => ({
-      email: c._id,
-      emailsSent: c.emailsSent,
-      emailsOpened: c.emailsOpened,
-      lastContactedAt: c.lastContactedAt,
-      lastOpenedAt: c.lastOpenedAt,
-    })),
+    items: pageItems,
     page,
     limit,
     total,

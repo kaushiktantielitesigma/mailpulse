@@ -1,6 +1,7 @@
 import mongoose from 'mongoose'
 import { z } from 'zod'
 import Tracking from '../models/Tracking.js'
+import RecipientTracking from '../models/RecipientTracking.js'
 import OpenEvent from '../models/OpenEvent.js'
 import PixelHitEvent from '../models/PixelHitEvent.js'
 import { config } from '../config/env.js'
@@ -8,10 +9,28 @@ import Link from '../models/Link.js'
 import ClickEvent from '../models/ClickEvent.js'
 import { createTrackingToken, hashTrackingToken } from '../services/token.service.js'
 import { MAX_LINKS_PER_EMAIL, sanitizeLinks } from '../services/links.service.js'
+import {
+  normalizeRecipients,
+  recipientsDisplayString,
+  toRecipientDto,
+} from '../services/recipients.service.js'
 
 const createSchema = z.object({
   recipient: z.string().trim().max(2000).default(''),
+  // Structured To/CC/BCC list. When present, drives per-recipient tokens.
+  recipients: z
+    .array(
+      z.object({
+        email: z.string().trim().max(254),
+        type: z.enum(['to', 'cc', 'bcc']).optional(),
+      }),
+    )
+    .max(50)
+    .optional(),
   subject: z.string().trim().max(998).default(''),
+  // true (default): one shared pixel/links in a normal Gmail send (To/CC/BCC). No per-person attribution.
+  // false: per-recipient tokens for personalized Gmail API copies (optional advanced path).
+  sharedPixel: z.boolean().optional().default(true),
   // Links found in the email body. Invalid ones (mailto:, javascript:, …) are skipped, not rejected.
   links: z
     .array(z.object({ url: z.string().max(4096), label: z.string().max(1000).optional() }))
@@ -95,41 +114,123 @@ export async function senderView(req, res) {
 }
 
 export async function createTracking(req, res) {
-  const { recipient, subject, links } = createSchema.parse(req.body)
-  const token = createTrackingToken()
+  const body = createSchema.parse(req.body)
+  const people = normalizeRecipients(body)
+  const subject = body.subject
+  const valid = sanitizeLinks(body.links)
+  // Default shared: normal Gmail Send with one body. Personalized needs Gmail API (opt-in).
+  const personalized = people.length > 1 && body.sharedPixel === false
 
-  // userId always comes from the authenticated user, never from the body.
+  // Parent token: embedded for shared/single native Gmail send.
+  // For personalized multi-send, each copy uses its own recipient token (parent unused in MIME).
+  const parentToken = createTrackingToken()
+  const display = people.length ? recipientsDisplayString(people) : body.recipient
+
   const tracking = await Tracking.create({
     userId: req.user.id,
-    trackingTokenHash: hashTrackingToken(token),
-    recipient,
+    trackingTokenHash: hashTrackingToken(parentToken),
+    recipient: display,
     subject,
     status: 'sent',
     sentAt: new Date(),
   })
 
-  // One opaque redirect token per unique link; the raw token is returned exactly once, only its hash is stored.
-  const linkUrls = []
-  const valid = sanitizeLinks(links)
-  if (valid.length) {
-    const prepared = valid.map((l) => ({ ...l, token: createTrackingToken() }))
-    await Link.insertMany(
-      prepared.map((l) => ({
-        trackingId: tracking._id,
-        userId: req.user.id,
-        tokenHash: hashTrackingToken(l.token),
-        url: l.url,
-        label: l.label,
-      })),
-    )
-    for (const l of prepared) linkUrls.push({ url: l.url, trackedUrl: `${config.apiBaseUrl}/l/${l.token}` })
+  // Always create RecipientTracking rows when we know at least one address.
+  const recipientPayload = []
+  const recipientDocs = []
+  for (const p of people) {
+    // Single: recipient hash matches the embedded parent token.
+    // Shared multi: recipients get unused unique hashes; only Tracking.trackingTokenHash is embedded
+    //   so opens stay email-level (cannot tell which CC address opened).
+    // Personalized multi: each recipient gets its own embeddable token.
+    let token
+    if (personalized) token = createTrackingToken()
+    else if (people.length === 1) token = parentToken
+    else token = createTrackingToken()
+    recipientDocs.push({
+      emailTrackingId: tracking._id,
+      userId: req.user.id,
+      recipientEmail: p.email,
+      recipientType: p.type,
+      pixelTokenHash: hashTrackingToken(token),
+      status: 'sent',
+    })
+    recipientPayload.push({ email: p.email, type: p.type, token })
   }
+
+  const insertedRecipients = recipientDocs.length
+    ? await RecipientTracking.insertMany(recipientDocs)
+    : []
+
+  const byEmail = new Map(insertedRecipients.map((r) => [r.recipientEmail, r]))
+  const recipientsOut = []
+  const linkUrls = [] // shared / single-recipient shape
+  const linkRows = []
+
+  if (!personalized) {
+    // One shared redirect token per unique URL (native Gmail Send — To/CC/BCC).
+    const prepared = valid.map((l) => ({ ...l, token: createTrackingToken() }))
+    if (prepared.length) {
+      const recipientId = insertedRecipients.length === 1 ? insertedRecipients[0]._id : null
+      await Link.insertMany(
+        prepared.map((l) => ({
+          trackingId: tracking._id,
+          recipientTrackingId: recipientId,
+          userId: req.user.id,
+          tokenHash: hashTrackingToken(l.token),
+          url: l.url,
+          label: l.label,
+        })),
+      )
+      for (const l of prepared) linkUrls.push({ url: l.url, trackedUrl: `${config.apiBaseUrl}/l/${l.token}` })
+    }
+    for (const [i, rp] of recipientPayload.entries()) {
+      recipientsOut.push({
+        id: String(insertedRecipients[i]._id),
+        email: rp.email,
+        type: rp.type,
+        pixelUrl: `${config.apiBaseUrl}/track/${parentToken}.gif`,
+        linkUrls,
+      })
+    }
+  } else {
+    // Per-recipient pixel + per-recipient redirect tokens (personalized Gmail API copies).
+    for (const rp of recipientPayload) {
+      const doc = byEmail.get(rp.email)
+      const perLinks = []
+      for (const l of valid) {
+        const token = createTrackingToken()
+        linkRows.push({
+          trackingId: tracking._id,
+          recipientTrackingId: doc._id,
+          userId: req.user.id,
+          tokenHash: hashTrackingToken(token),
+          url: l.url,
+          label: l.label,
+        })
+        perLinks.push({ url: l.url, trackedUrl: `${config.apiBaseUrl}/l/${token}` })
+      }
+      recipientsOut.push({
+        id: String(doc._id),
+        email: rp.email,
+        type: rp.type,
+        pixelUrl: `${config.apiBaseUrl}/track/${rp.token}.gif`,
+        linkUrls: perLinks,
+      })
+    }
+    if (linkRows.length) await Link.insertMany(linkRows)
+  }
+
+  const primaryPixel = `${config.apiBaseUrl}/track/${parentToken}.gif`
 
   res.status(201).json({
     trackingId: String(tracking._id),
-    trackingToken: token, // returned exactly once
-    pixelUrl: `${config.apiBaseUrl}/track/${token}.gif`,
-    linkUrls,
+    trackingToken: personalized ? undefined : parentToken,
+    pixelUrl: personalized ? null : primaryPixel,
+    linkUrls: personalized ? undefined : linkUrls,
+    recipients: recipientsOut,
+    multiRecipient: people.length > 1,
+    personalized,
     status: tracking.status,
   })
 }
@@ -170,7 +271,10 @@ export async function getTracking(req, res) {
   if (!mongoose.isValidObjectId(id)) return res.status(404).json({ error: 'Not found' })
   const tracking = await Tracking.findOne({ _id: id, userId: req.user.id }).lean()
   if (!tracking) return res.status(404).json({ error: 'Not found' })
-  res.json(toDto(tracking))
+  const recipients = await RecipientTracking.find({ emailTrackingId: tracking._id, userId: req.user.id })
+    .sort({ recipientType: 1, recipientEmail: 1 })
+    .lean()
+  res.json({ ...toDto(tracking), recipients: recipients.map(toRecipientDto) })
 }
 
 /** Open timeline for one email (owner only). Raw events hold no IP / user agent. */
@@ -179,21 +283,51 @@ export async function getTrackingEvents(req, res) {
   if (!mongoose.isValidObjectId(id)) return res.status(404).json({ error: 'Not found' })
   const tracking = await Tracking.findOne({ _id: id, userId: req.user.id }).select('_id').lean()
   if (!tracking) return res.status(404).json({ error: 'Not found' })
-  const events = await OpenEvent.find({ trackingId: tracking._id })
-    .sort({ occurredAt: -1 })
-    .limit(100)
-    .select('occurredAt -_id')
-    .lean()
-  const clickRows = await ClickEvent.find({ trackingId: tracking._id })
-    .sort({ occurredAt: -1 })
-    .limit(100)
-    .select('linkId occurredAt -_id')
-    .lean()
-  const links = await Link.find({ _id: { $in: clickRows.map((c) => c.linkId) } }).select('url').lean()
+  const recipients = await RecipientTracking.find({ emailTrackingId: tracking._id }).lean()
+  const emailOf = new Map(recipients.map((r) => [String(r._id), r.recipientEmail]))
+  const typeOf = new Map(recipients.map((r) => [String(r._id), r.recipientType]))
+
+  const [events, clickRows, pixelHits] = await Promise.all([
+    OpenEvent.find({ trackingId: tracking._id })
+      .sort({ occurredAt: -1 })
+      .limit(100)
+      .select('occurredAt recipientTrackingId')
+      .lean(),
+    ClickEvent.find({ trackingId: tracking._id })
+      .sort({ occurredAt: -1 })
+      .limit(100)
+      .select('linkId occurredAt recipientTrackingId')
+      .lean(),
+    PixelHitEvent.find({ trackingId: tracking._id })
+      .sort({ occurredAt: -1 })
+      .limit(100)
+      .select('occurredAt classification recipientTrackingId')
+      .lean(),
+  ])
+  const links = await Link.find({ _id: { $in: clickRows.map((c) => c.linkId) } }).select('url label').lean()
   const urlOf = new Map(links.map((l) => [String(l._id), l.url]))
+  const labelOf = new Map(links.map((l) => [String(l._id), l.label]))
   res.json({
-    events: events.map((e) => ({ occurredAt: e.occurredAt })),
-    clicks: clickRows.map((c) => ({ occurredAt: c.occurredAt, url: urlOf.get(String(c.linkId)) ?? '' })),
+    events: events.map((e) => ({
+      occurredAt: e.occurredAt,
+      recipientId: e.recipientTrackingId ? String(e.recipientTrackingId) : null,
+      recipientEmail: e.recipientTrackingId ? emailOf.get(String(e.recipientTrackingId)) || null : null,
+    })),
+    clicks: clickRows.map((c) => ({
+      occurredAt: c.occurredAt,
+      url: urlOf.get(String(c.linkId)) ?? '',
+      label: labelOf.get(String(c.linkId)) ?? '',
+      recipientId: c.recipientTrackingId ? String(c.recipientTrackingId) : null,
+      recipientEmail: c.recipientTrackingId ? emailOf.get(String(c.recipientTrackingId)) || null : null,
+    })),
+    pixelHits: pixelHits.map((h) => ({
+      occurredAt: h.occurredAt,
+      classification: h.classification,
+      recipientId: h.recipientTrackingId ? String(h.recipientTrackingId) : null,
+      recipientEmail: h.recipientTrackingId ? emailOf.get(String(h.recipientTrackingId)) || null : null,
+      recipientType: h.recipientTrackingId ? typeOf.get(String(h.recipientTrackingId)) || null : null,
+    })),
+    recipients: recipients.map(toRecipientDto),
   })
 }
 
@@ -205,18 +339,40 @@ export async function getTrackingLinks(req, res) {
   if (!tracking) return res.status(404).json({ error: 'Not found' })
   const links = await Link.find({ trackingId: tracking._id, userId: req.user.id })
     .sort({ clickCount: -1, createdAt: 1 })
-    .select('url label clickCount firstClickedAt lastClickedAt')
+    .select('url label clickCount firstClickedAt lastClickedAt recipientTrackingId')
     .lean()
-  res.json({
-    links: links.map((l) => ({
+
+  // Aggregate by destination URL for the summary list; keep per-recipient rows in `byRecipient`.
+  const byUrl = new Map()
+  for (const l of links) {
+    const key = l.url
+    const row = byUrl.get(key) || {
       id: String(l._id),
       url: l.url,
       label: l.label,
-      clickCount: l.clickCount,
-      firstClickedAt: l.firstClickedAt,
-      lastClickedAt: l.lastClickedAt,
-    })),
-  })
+      clickCount: 0,
+      firstClickedAt: null,
+      lastClickedAt: null,
+      byRecipient: [],
+    }
+    row.clickCount += l.clickCount
+    if (l.firstClickedAt && (!row.firstClickedAt || l.firstClickedAt < row.firstClickedAt)) {
+      row.firstClickedAt = l.firstClickedAt
+    }
+    if (l.lastClickedAt && (!row.lastClickedAt || l.lastClickedAt > row.lastClickedAt)) {
+      row.lastClickedAt = l.lastClickedAt
+    }
+    if (l.recipientTrackingId) {
+      row.byRecipient.push({
+        recipientId: String(l.recipientTrackingId),
+        clickCount: l.clickCount,
+        firstClickedAt: l.firstClickedAt,
+        lastClickedAt: l.lastClickedAt,
+      })
+    }
+    byUrl.set(key, row)
+  }
+  res.json({ links: [...byUrl.values()] })
 }
 
 export async function deleteTracking(req, res) {
@@ -229,6 +385,7 @@ export async function deleteTracking(req, res) {
     PixelHitEvent.deleteMany({ trackingId: tracking._id }),
     ClickEvent.deleteMany({ trackingId: tracking._id }),
     Link.deleteMany({ trackingId: tracking._id }),
+    RecipientTracking.deleteMany({ emailTrackingId: tracking._id }),
   ])
   res.status(204).end()
 }
@@ -324,14 +481,14 @@ export async function getFeed(req, res) {
       ? OpenEvent.find({ trackingId: { $in: opened.map((t) => t._id) }, occurredAt: { $lt: cutoff } })
           .sort({ occurredAt: -1 })
           .limit(limit)
-          .select('trackingId occurredAt')
+          .select('trackingId occurredAt recipientTrackingId')
           .lean()
       : [],
     wantClicks
       ? ClickEvent.find({ trackingId: { $in: clicked.map((t) => t._id) }, occurredAt: { $lt: cutoff } })
           .sort({ occurredAt: -1 })
           .limit(limit)
-          .select('trackingId linkId occurredAt')
+          .select('trackingId linkId occurredAt recipientTrackingId')
           .lean()
       : [],
     wantSent
@@ -340,20 +497,36 @@ export async function getFeed(req, res) {
   ])
   const linkRows = clickEvents.length ? await Link.find({ _id: { $in: clickEvents.map((c) => c.linkId) } }).select('url').lean() : []
   const urlOf = new Map(linkRows.map((l) => [String(l._id), l.url]))
+  const recipientIds = [
+    ...openEvents.map((e) => e.recipientTrackingId).filter(Boolean),
+    ...clickEvents.map((e) => e.recipientTrackingId).filter(Boolean),
+  ]
+  const recipientDocs = recipientIds.length
+    ? await RecipientTracking.find({ _id: { $in: recipientIds } }).select('recipientEmail').lean()
+    : []
+  const recipientEmailOf = new Map(recipientDocs.map((r) => [String(r._id), r.recipientEmail]))
 
   // The newest `limit` of the union always sit inside the newest `limit` of each source.
   const items = [
     ...openEvents.map((e) => {
       const t = info.get(String(e.trackingId))
-      return { kind: 'open', at: e.occurredAt, trackingId: String(e.trackingId), recipient: t?.recipient ?? '', subject: t?.subject ?? '' }
+      const who = e.recipientTrackingId ? recipientEmailOf.get(String(e.recipientTrackingId)) : null
+      return {
+        kind: 'open',
+        at: e.occurredAt,
+        trackingId: String(e.trackingId),
+        recipient: who || t?.recipient || '',
+        subject: t?.subject ?? '',
+      }
     }),
     ...clickEvents.map((e) => {
       const t = info.get(String(e.trackingId))
+      const who = e.recipientTrackingId ? recipientEmailOf.get(String(e.recipientTrackingId)) : null
       return {
         kind: 'click',
         at: e.occurredAt,
         trackingId: String(e.trackingId),
-        recipient: t?.recipient ?? '',
+        recipient: who || t?.recipient || '',
         subject: t?.subject ?? '',
         url: urlOf.get(String(e.linkId)) ?? '',
       }
@@ -428,5 +601,32 @@ export async function getOverview(req, res) {
     Tracking.find({ userId: req.user.id }).sort({ sentAt: -1 }).limit(100).select(SAFE_SELECT).lean(),
     Tracking.find({ userId: req.user.id, clickCount: { $gt: 0 } }).sort({ lastClickedAt: -1 }).limit(10).select(SAFE_SELECT).lean(),
   ])
-  res.json({ stats, activity, recent: recent.map(toDto), clicks: clicks.map(toDto), serverTime: new Date() })
+
+  // Recent recipient-level activity for per-recipient Chrome notifications (additive; email DTOs unchanged).
+  const recentIds = recent.map((t) => t._id)
+  const recipientRows = recentIds.length
+    ? await RecipientTracking.find({
+        emailTrackingId: { $in: recentIds },
+        userId: req.user.id,
+        $or: [{ openCount: { $gt: 0 } }, { clickCount: { $gt: 0 } }],
+      })
+        .sort({ lastOpenedAt: -1, lastClickedAt: -1 })
+        .limit(40)
+        .lean()
+    : []
+  const subjectOf = new Map(recent.map((t) => [String(t._id), t.subject]))
+  const recipientActivity = recipientRows.map((r) => ({
+    ...toRecipientDto(r),
+    trackingId: String(r.emailTrackingId),
+    subject: subjectOf.get(String(r.emailTrackingId)) || '',
+  }))
+
+  res.json({
+    stats,
+    activity,
+    recent: recent.map(toDto),
+    clicks: clicks.map(toDto),
+    recipientActivity,
+    serverTime: new Date(),
+  })
 }

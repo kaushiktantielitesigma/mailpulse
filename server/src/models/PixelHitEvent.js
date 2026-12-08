@@ -5,6 +5,8 @@ import { config } from '../config/env.js'
 // userAgent / ipHash stay on this collection and are never exposed by the dashboard APIs.
 const pixelHitEventSchema = new mongoose.Schema({
   trackingId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tracking', required: true, index: true },
+  // Set when the pixel token belongs to a RecipientTracking row (per-recipient sends).
+  recipientTrackingId: { type: mongoose.Schema.Types.ObjectId, ref: 'RecipientTracking', default: null, index: true },
   eventType: { type: String, enum: ['pixel_hit'], default: 'pixel_hit' },
   classification: {
     type: String,

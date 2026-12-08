@@ -36,6 +36,71 @@ function queryAll(root, selector) {
 
 const EMAIL_RE = /[^\s<>,;"']+@[^\s<>,;"']+\.[^\s<>,;"']+/g
 
+function emailsFromNodes(nodes) {
+  const out = []
+  for (const n of nodes) {
+    const attr = n.getAttribute?.('data-hovercard-id') || n.getAttribute?.('email')
+    if (attr && attr.includes('@')) out.push(attr.toLowerCase())
+    const value = n.value || ''
+    ;(value.match(EMAIL_RE) || []).forEach((s) => out.push(s.toLowerCase()))
+  }
+  return out
+}
+
+function chipType(node) {
+  let el = node
+  for (let i = 0; i < 8 && el; i++) {
+    const label = (el.getAttribute?.('aria-label') || '').toLowerCase()
+    const name = (el.getAttribute?.('name') || '').toLowerCase()
+    if (label.startsWith('bcc') || name === 'bcc') return 'bcc'
+    if (label.startsWith('cc') || name === 'cc') return 'cc'
+    if (label.startsWith('to') || name === 'to') return 'to'
+    const text = (el.firstElementChild?.textContent || el.textContent || '').trim().toLowerCase()
+    if (text === 'bcc' || text.startsWith('bcc')) return 'bcc'
+    if (text === 'cc' || text.startsWith('cc')) return 'cc'
+    el = el.parentElement
+  }
+  return 'to'
+}
+
+/**
+ * Structured To / Cc / Bcc from the compose window. BCC addresses stay typed as bcc
+ * so personalized sends never put them in another recipient's headers.
+ */
+export function readRecipientsStructured(root) {
+  const seen = new Set()
+  const list = []
+  const push = (email, type) => {
+    const key = String(email || '').toLowerCase()
+    if (!key.includes('@') || seen.has(key)) return
+    seen.add(key)
+    list.push({ email: key, type })
+  }
+
+  for (const email of emailsFromNodes(
+    queryAll(root, 'input[name="to"], textarea[name="to"], input[aria-label^="To"], textarea[aria-label^="To"]'),
+  )) {
+    push(email, 'to')
+  }
+  for (const email of emailsFromNodes(
+    queryAll(root, 'input[name="cc"], textarea[name="cc"], input[aria-label^="Cc"], textarea[aria-label^="Cc"]'),
+  )) {
+    push(email, 'cc')
+  }
+  for (const email of emailsFromNodes(
+    queryAll(root, 'input[name="bcc"], textarea[name="bcc"], input[aria-label^="Bcc"], textarea[aria-label^="Bcc"]'),
+  )) {
+    push(email, 'bcc')
+  }
+
+  queryAll(root, '[data-hovercard-id*="@"], span[email], [email]').forEach((n) => {
+    const email = (n.getAttribute('data-hovercard-id') || n.getAttribute('email') || '').toLowerCase()
+    push(email, chipType(n))
+  })
+
+  return list
+}
+
 export function readCompose(root) {
   const body = root.querySelector(BODY)
 
@@ -45,20 +110,34 @@ export function readCompose(root) {
     root.closest('.nH')?.querySelector('h2.hP')?.textContent ||
     ''
 
-  const recipients = new Set()
-  queryAll(root, 'input[name="to"], textarea[name="to"]').forEach((n) => {
-    ;(n.value.match(EMAIL_RE) || []).forEach((s) => recipients.add(s))
-  })
-  queryAll(root, '[data-hovercard-id*="@"], span[email], [email]').forEach((n) => {
-    const email = n.getAttribute('data-hovercard-id') || n.getAttribute('email')
-    if (email && email.includes('@')) recipients.add(email)
-  })
-  // Chips that are still being typed live in the To combobox.
-  queryAll(root, 'input[aria-label^="To"], textarea[aria-label^="To"]').forEach((n) => {
-    ;(n.value.match(EMAIL_RE) || []).forEach((s) => recipients.add(s))
-  })
+  const structured = readRecipientsStructured(root)
+  // Fallback: flat chip scrape when structured detection finds nothing.
+  if (!structured.length) {
+    const recipients = new Set()
+    queryAll(root, 'input[name="to"], textarea[name="to"]').forEach((n) => {
+      ;(n.value.match(EMAIL_RE) || []).forEach((s) => recipients.add(s.toLowerCase()))
+    })
+    queryAll(root, '[data-hovercard-id*="@"], span[email], [email]').forEach((n) => {
+      const email = n.getAttribute('data-hovercard-id') || n.getAttribute('email')
+      if (email && email.includes('@')) recipients.add(email.toLowerCase())
+    })
+    queryAll(root, 'input[aria-label^="To"], textarea[aria-label^="To"]').forEach((n) => {
+      ;(n.value.match(EMAIL_RE) || []).forEach((s) => recipients.add(s.toLowerCase()))
+    })
+    return {
+      body,
+      subject: subject.trim(),
+      recipient: [...recipients].join(', '),
+      recipients: [...recipients].map((email) => ({ email, type: 'to' })),
+    }
+  }
 
-  return { body, subject: subject.trim(), recipient: [...recipients].join(', ') }
+  return {
+    body,
+    subject: subject.trim(),
+    recipient: structured.map((r) => r.email).join(', '),
+    recipients: structured,
+  }
 }
 
 export function isTrackingOn(root) {

@@ -32,7 +32,15 @@ afterAll(async () => {
 })
 
 beforeEach(async () => {
-  await Promise.all([Tracking.deleteMany({}), OpenEvent.deleteMany({}), mongoose.model('User').deleteMany({})])
+  await Promise.all([
+    Tracking.deleteMany({}),
+    OpenEvent.deleteMany({}),
+    mongoose.model('User').deleteMany({}),
+    mongoose.models.RecipientTracking?.deleteMany?.({}) ?? Promise.resolve(),
+    mongoose.models.PixelHitEvent?.deleteMany?.({}) ?? Promise.resolve(),
+    mongoose.models.Link?.deleteMany?.({}) ?? Promise.resolve(),
+    mongoose.models.ClickEvent?.deleteMany?.({}) ?? Promise.resolve(),
+  ])
 })
 
 describe('auth', () => {

@@ -93,7 +93,13 @@ export async function markSenderView(trackingId, { closing = false } = {}) {
 }
 
 /** Creates the tracking record. Throws if not signed in or the API fails. */
-export async function createTracking({ recipient, subject, links = [] }) {
+export async function createTracking({
+  recipient,
+  subject,
+  links = [],
+  recipients,
+  sharedPixel = true,
+} = {}) {
   const auth = await getAuth()
   if (!auth?.token) {
     const err = new Error('Not signed in to MailPulse. Click the extension icon to sign in.')
@@ -101,7 +107,17 @@ export async function createTracking({ recipient, subject, links = [] }) {
     throw err
   }
   try {
-    return await request('/api/tracking', { method: 'POST', body: { recipient, subject, links }, token: auth.token })
+    return await request('/api/tracking', {
+      method: 'POST',
+      body: {
+        recipient,
+        subject,
+        links,
+        sharedPixel,
+        ...(recipients?.length ? { recipients } : {}),
+      },
+      token: auth.token,
+    })
   } catch (err) {
     if (err.status === 401) {
       await clearAuth()

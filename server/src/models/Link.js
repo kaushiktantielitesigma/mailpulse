@@ -5,6 +5,13 @@ import { config } from '../config/env.js'
 const linkSchema = new mongoose.Schema(
   {
     trackingId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tracking', required: true, index: true },
+    // Per-recipient redirect token. Null on legacy single-token links shared across recipients.
+    recipientTrackingId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'RecipientTracking',
+      default: null,
+      index: true,
+    },
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     // SHA-256 of the raw link token. The raw token is never stored.
     tokenHash: { type: String, required: true },
@@ -19,6 +26,7 @@ const linkSchema = new mongoose.Schema(
 )
 
 linkSchema.index({ tokenHash: 1 }, { unique: true })
+linkSchema.index({ trackingId: 1, url: 1, recipientTrackingId: 1 }, { unique: true })
 linkSchema.index({ userId: 1, clickCount: -1 })
 linkSchema.index({ createdAt: 1 }, { expireAfterSeconds: Math.round(config.retentionDays * 24 * 3600) })
 
