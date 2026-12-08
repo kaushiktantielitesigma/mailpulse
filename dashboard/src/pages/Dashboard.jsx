@@ -98,7 +98,7 @@ export default function Dashboard({ email, onLogout }) {
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <BrandLogo variant="full" size="md" className="brand-sidebar-logo" />
+          <BrandLogo variant="full" size="md" tone="dark" className="brand-sidebar-logo" />
         </div>
         <nav>
           {NAV.map((n) => (

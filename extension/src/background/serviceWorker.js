@@ -2,7 +2,7 @@ import { DASHBOARD_URL, createTracking, getOverview, markSenderView, saveGmailLi
 import { getPrefs } from '../shared/notifPrefs.js'
 
 const POLL_ALARM = 'mailpulse-poll'
-const ICON = 'public/icon-128.png'
+const ICON = 'mailpulse-logo-128.png'
 const HOUR = 3_600_000
 
 // ---------- overview cache (shared by the Gmail widget, sent-list marks and popup) ----------
@@ -172,7 +172,7 @@ async function checkForNewOpens() {
   // Badge = opens since you last looked at the widget / popup.
   const since = seenAt ? new Date(seenAt).getTime() : 0
   const unseen = data.activity.filter((a) => a.lastOpenedAt && new Date(a.lastOpenedAt).getTime() > since).length
-  chrome.action.setBadgeBackgroundColor({ color: '#16a34a' })
+  chrome.action.setBadgeBackgroundColor({ color: '#1a56db' })
   chrome.action.setBadgeText({ text: unseen ? String(unseen) : '' })
 }
 

@@ -57,7 +57,11 @@ function MarksPreview() {
 }
 
 function ButtonPreview() {
-  return <span className="gp-fab">✓✓</span>
+  return (
+    <span className="gp-fab">
+      <img src="/logo/mailpulse-logo.png" alt="" width={28} height={28} />
+    </span>
+  )
 }
 
 function NoteCard({ title, line, tone = 'open' }) {
@@ -174,7 +178,7 @@ export default function Settings({ tab = 'gmail' }) {
           />
           <AppearRow
             label="Sent folder: open marks"
-            hint="The ✓ and green ✓✓, plus the click count, on each tracked row in Sent."
+            hint="The ✓ and blue ✓✓, plus the click count, on each tracked row in Sent."
             checked={on('showSentMarks')}
             disabled={locked}
             dim={dim(on('showSentMarks'))}

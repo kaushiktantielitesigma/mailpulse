@@ -13,8 +13,7 @@ export default function BrandHeader({ right, home = true }) {
           if (home) navigate('/')
         }}
       >
-        <BrandLogo variant="icon" size="md" />
-        MailPulse
+        <BrandLogo variant="full" size="md" />
       </a>
       <div>{right}</div>
     </header>

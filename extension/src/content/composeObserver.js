@@ -100,9 +100,9 @@ function injectToggleStyles() {
     .mailpulse-toggle .mp-text{color:#5f6368}
     .mailpulse-toggle .mp-track{position:relative;width:26px;height:14px;border-radius:999px;background:#bdc1c6;transition:background .15s}
     .mailpulse-toggle .mp-track::after{content:'';position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#fff;transition:transform .15s}
-    .mailpulse-toggle input:checked ~ .mp-icon{color:#16a34a}
-    .mailpulse-toggle input:checked ~ .mp-text{color:#137333}
-    .mailpulse-toggle input:checked ~ .mp-track{background:#16a34a}
+    .mailpulse-toggle input:checked ~ .mp-icon{color:#1a56db}
+    .mailpulse-toggle input:checked ~ .mp-text{color:#1e40af}
+    .mailpulse-toggle input:checked ~ .mp-track{background:#1a56db}
     .mailpulse-toggle input:checked ~ .mp-track::after{transform:translateX(12px)}
   `
   document.head.appendChild(style)

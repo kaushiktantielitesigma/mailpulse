@@ -20,7 +20,7 @@ export default function NotificationSettings({ onClose, welcome }) {
       <div className="modal" role="dialog" aria-label="Notification settings" onClick={(e) => e.stopPropagation()}>
         <button className="modal-x" onClick={onClose} aria-label="Close">✕</button>
 
-        <div className="modal-brand"><Logo width={26} color="#0f766e" /> MailPulse</div>
+        <div className="modal-brand"><Logo width={32} /> MailPulse</div>
         {welcome && (
           <div className="welcome">
             🎉 You're all set! Compose an email in Gmail. The <b>MailPulse</b> switch sits next to <b>Send</b>.

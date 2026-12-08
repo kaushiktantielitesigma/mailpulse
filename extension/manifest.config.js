@@ -13,17 +13,17 @@ export default defineManifest(({ mode }) => {
     version: '1.0.0',
     description: 'Open detection for emails you send from Gmail.',
     icons: {
-      16: 'public/icon-16.png',
-      32: 'public/icon-32.png',
-      48: 'public/icon-48.png',
-      128: 'public/icon-128.png',
+      16: 'icon-16.png',
+      32: 'icon-32.png',
+      48: 'icon-48.png',
+      128: 'icon-128.png',
     },
     action: {
       default_icon: {
-        16: 'public/icon-16.png',
-        32: 'public/icon-32.png',
-        48: 'public/icon-48.png',
-        128: 'public/icon-128.png',
+        16: 'icon-16.png',
+        32: 'icon-32.png',
+        48: 'icon-48.png',
+        128: 'icon-128.png',
       },
       default_popup: 'popup.html',
       default_title: 'MailPulse',
@@ -47,5 +47,20 @@ export default defineManifest(({ mode }) => {
     ],
     permissions: ['storage', 'alarms', 'notifications'],
     host_permissions: ['https://mail.google.com/*', `${apiOrigin}/*`],
+    web_accessible_resources: [
+      {
+        resources: [
+          'mailpulse-logo.png',
+          'mailpulse-logo-128.png',
+          'mailpulse-icon.png',
+          'mailpulse-mark.png',
+          'icon-16.png',
+          'icon-32.png',
+          'icon-48.png',
+          'icon-128.png',
+        ],
+        matches: ['https://mail.google.com/*'],
+      },
+    ],
   }
 })

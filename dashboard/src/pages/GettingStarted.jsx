@@ -6,17 +6,32 @@ import GoogleButton, { GOOGLE_CLIENT_ID } from '../components/GoogleButton.jsx'
 import BrandHeader, { StepDots } from '../components/BrandHeader.jsx'
 import BrandLogo from '../components/BrandLogo.jsx'
 
-const Key = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="8" cy="15" r="4" /><path d="M10.8 12.2L20 3M16 7l3 3" /></svg>
-const Lock = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 018 0v3" /></svg>
-const Shield = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l8 3v6c0 4.5-3.2 8.2-8 9-4.8-.8-8-4.5-8-9V6l8-3z" /><path d="M9 12l2 2 4-4" /></svg>
-const Envelope = () => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ea4335" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></svg>
+const Key = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="8" cy="15" r="4" /><path d="M10.8 12.2L20 3M16 7l3 3" />
+  </svg>
+)
+const Lock = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 018 0v3" />
+  </svg>
+)
+const Shield = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12 3l8 3v6c0 4.5-3.2 8.2-8 9-4.8-.8-8-4.5-8-9V6l8-3z" /><path d="M9 12l2 2 4-4" />
+  </svg>
+)
+const Envelope = () => (
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ea4335" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" />
+  </svg>
+)
 
 export default function GettingStarted() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [extensionFound, setExtensionFound] = useState(null) // null = checking
+  const [extensionFound, setExtensionFound] = useState(null)
 
-  // Already signed in? Next step is pricing, or Gmail if onboarding is already done (never the dashboard here).
   useEffect(() => {
     const auth = getAuth()
     if (!auth?.token) return
@@ -31,7 +46,7 @@ export default function GettingStarted() {
   }, [])
 
   const done = useCallback((auth) => {
-    sendAuthToExtension(auth) // the extension is signed in with the same account
+    sendAuthToExtension(auth)
     if (auth.onboarded) window.location.replace('https://mail.google.com/mail/u/0/#inbox')
     else navigate('/pricing')
   }, [])
@@ -48,11 +63,20 @@ export default function GettingStarted() {
   }, [done])
 
   return (
-    <div className="mk-page">
-      <BrandHeader home={false} />
-      <main className="mk-center">
+    <div className="mk-page auth-page">
+      <BrandHeader
+        home={false}
+        right={(
+          <button type="button" className="auth-top-link" onClick={() => navigate('/login')}>
+            Log in
+          </button>
+        )}
+      />
+      <main className="mk-center auth-signup">
         <div className="connect-icons">
-          <BrandLogo variant="icon" size="lg" /><span className="dots">···</span><span className="gmail-chip"><Envelope /></span>
+          <span className="connect-chip"><BrandLogo variant="icon" size="lg" /></span>
+          <span className="dots" aria-hidden="true">···</span>
+          <span className="gmail-chip"><Envelope /></span>
         </div>
         <h1 className="mk-title">Connect Gmail</h1>
         <StepDots step={1} />
@@ -64,19 +88,37 @@ export default function GettingStarted() {
         )}
 
         <div className="trust-card">
-          <div className="trust-row"><Key /><div><b>Permissions we need</b><p>MailPulse only needs your email address to create your account. It does <b>not</b> ask for access to read your mailbox.</p></div></div>
-          <div className="trust-row"><Lock /><div><b>No data harvesting</b><p>We store only the recipient, subject, status and timestamps of emails you choose to track. Never message bodies, and no IP address.</p></div></div>
-          <div className="trust-row"><Shield /><div><b>You're in control</b><p>Turn tracking off per email, and delete any record from the dashboard whenever you want.</p></div></div>
+          <div className="trust-row">
+            <Key />
+            <div>
+              <b>Permissions we need</b>
+              <p>MailPulse only needs your email address to create your account. It does <b>not</b> ask for access to read your mailbox.</p>
+            </div>
+          </div>
+          <div className="trust-row">
+            <Lock />
+            <div>
+              <b>No data harvesting</b>
+              <p>We store only the recipient, subject, status and timestamps of emails you choose to track. Never message bodies, and no IP address.</p>
+            </div>
+          </div>
+          <div className="trust-row">
+            <Shield />
+            <div>
+              <b>You&apos;re in control</b>
+              <p>Turn tracking off per email, and delete any record from the dashboard whenever you want.</p>
+            </div>
+          </div>
         </div>
 
         <div className="connect-form">
           {GOOGLE_CLIENT_ID ? (
             <>
-              <p className="muted small" style={{ textAlign: 'center', margin: 0 }}>
+              <p className="muted small auth-prompt">
                 Sign up or sign in with the Google account you use for Gmail.
               </p>
               <GoogleButton onCredential={onGoogle} onError={setError} disabled={busy} />
-              {busy && <p className="muted small" style={{ textAlign: 'center', margin: 0 }}>Signing you in…</p>}
+              {busy && <p className="muted small auth-busy">Signing you in…</p>}
             </>
           ) : (
             <div className="error">
@@ -86,7 +128,12 @@ export default function GettingStarted() {
           {error && <div className="error">{error}</div>}
         </div>
 
-        <p className="fine">Email tracking may need to be disclosed to recipients under your local privacy and anti-spam laws.</p>
+        <p className="fine">
+          Email tracking may need to be disclosed to recipients under your local privacy and anti-spam laws.
+        </p>
+        <button type="button" className="auth-link subtle" onClick={() => navigate('/')}>
+          ← Back to home
+        </button>
       </main>
     </div>
   )

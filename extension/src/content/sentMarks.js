@@ -8,12 +8,12 @@ import { CHECK, CHECK_SHIFT } from '../shared/mark.js'
 import { syncGmailLinks } from './gmailLink.js'
 
 const MARK = 'mailpulse-mark'
-const LOOK = 'line4' // bump when the mark's look changes, so old marks redraw
+const LOOK = 'line5' // bump when the mark's look changes, so old marks redraw
 const SILVER = '#c4c5c5'
-const GREEN = '#4ecf7c'
+const OPENED = '#3b82f6'
 
 function markIcon(opened) {
-  const color = opened ? GREEN : SILVER
+  const color = opened ? OPENED : SILVER
   const stroke = `fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"`
   const box = opened ? '0 0 21 11' : '0 0 13.6 11'
   const size = opened ? 'width:20px;height:11px' : 'width:13px;height:11px'
@@ -59,7 +59,7 @@ function decorateRows() {
       existing?.remove()
       return
     }
-    // A click also means the email was read (even if the image was blocked), so it earns the green ✓✓.
+    // A click also means the email was read (even if the image was blocked), so it earns the blue ✓✓.
     const opened = email.openCount > 0 || email.clickCount > 0
     const stamp = `${LOOK}:${opened ? 2 : 1}:${email.openCount}:${email.lastOpenedAt}:${email.clickCount ?? 0}`
     if (existing && existing.dataset.stamp === stamp) return
@@ -70,7 +70,7 @@ function decorateRows() {
     el.title = describe(email)
     el.style.cssText = 'display:inline-flex;align-items:center;margin-right:6px;vertical-align:-3px;line-height:0;flex:none;background:none;border:0;padding:0;'
     const clicks = clicksText(email)
-    el.innerHTML = markIcon(opened) + (clicks ? `<span style="margin-left:4px;font:500 10px/1 system-ui,sans-serif;color:#137333;line-height:1;white-space:nowrap">· ${clicks}</span>` : '')
+    el.innerHTML = markIcon(opened) + (clicks ? `<span style="margin-left:4px;font:500 10px/1 system-ui,sans-serif;color:#1a56db;line-height:1;white-space:nowrap">· ${clicks}</span>` : '')
     if (!existing) subjectEl.before(el)
   })
 }

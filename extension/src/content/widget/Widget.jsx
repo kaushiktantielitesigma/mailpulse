@@ -157,7 +157,7 @@ export default function Widget() {
         <div className="panel" role="dialog" aria-label="MailPulse">
           <div className="head">
             <div className="title">
-              <Logo width={22} color="#0f766e" /> MailPulse
+              <Logo width={28} /> MailPulse
               <span className={`dot ${error && !signedOut ? 'off' : ''}`} title={error ? 'Cannot reach server' : 'Connected'} />
             </div>
             <button className="btn" onClick={() => window.open(DASHBOARD_URL, '_blank')}>Open dashboard</button>
@@ -241,7 +241,7 @@ export default function Widget() {
       {toastEl}
 
       <button className="launcher" onClick={toggleOpen} aria-label="MailPulse activity">
-        <Logo width={26} />
+        <Logo width={34} rounded={false} />
         {unseen > 0 && !open && <span className="badge">{unseen > 9 ? '9+' : unseen}</span>}
       </button>
 

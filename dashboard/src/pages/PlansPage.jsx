@@ -36,7 +36,7 @@ export default function PlansPage() {
       <header className="pp-nav">
         <div className="pp-shell pp-nav-inner">
           <a href={signedIn ? DASH : '/'} className="pp-brand" onClick={go(signedIn ? DASH : '/')}>
-            <BrandLogo variant="full" size="md" className="pp-logo-full" />
+            <BrandLogo variant="full" size="md" tone="dark" className="pp-logo-full" />
           </a>
           <nav>
             {signedIn ? (

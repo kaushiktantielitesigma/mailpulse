@@ -1,13 +1,31 @@
-import { CHECK, CHECK_SHIFT } from './mark.js'
+/** Glossy MailPulse envelope — public asset at extension root */
+function logoUrl() {
+  try {
+    return chrome.runtime.getURL('mailpulse-logo.png')
+  } catch {
+    return '/mailpulse-logo.png'
+  }
+}
 
-/** Product mark: two equal checks. White on the green launcher, teal beside “MailPulse”. */
-export default function Logo({ width = 22, color = '#fff' }) {
-  const height = Math.round((width * 11) / 21)
-  const stroke = { fill: 'none', stroke: color, strokeWidth: 2.5, strokeLinecap: 'round', strokeLinejoin: 'round' }
+export default function Logo({ width = 28, className = '', rounded = true }) {
+  const size = width
   return (
-    <svg width={width} height={height} viewBox="0 0 21 11" aria-hidden="true" style={{ display: 'block' }}>
-      <path d={CHECK} {...stroke} />
-      <path d={CHECK} transform={`translate(${CHECK_SHIFT} 0)`} {...stroke} />
-    </svg>
+    <img
+      src={logoUrl()}
+      alt=""
+      width={size}
+      height={size}
+      className={className}
+      draggable={false}
+      style={{
+        display: 'block',
+        width: size,
+        height: size,
+        objectFit: 'contain',
+        borderRadius: rounded ? Math.round(size * 0.22) : 0,
+        flex: 'none',
+      }}
+      aria-hidden="true"
+    />
   )
 }
