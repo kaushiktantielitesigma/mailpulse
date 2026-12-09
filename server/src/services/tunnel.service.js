@@ -37,9 +37,11 @@ export async function startTunnel(port) {
   }
 
   const attempts = 6
+  let reinstalled = false
   for (let i = 1; ; i++) {
-    const { tunnel, url } = openTunnel(port)
     try {
+      // Tunnel.quick() can throw synchronously (spawn UNKNOWN), so it must be inside the try
+      const { tunnel, url } = openTunnel(port)
       const u = await url
       const stop = () => { try { tunnel.stop() } catch { /* ignore */ } }
       process.once('exit', stop)
@@ -49,8 +51,22 @@ export async function startTunnel(port) {
       }
       return u
     } catch (err) {
-      const busy = err?.code === 'EBUSY' || /EBUSY/.test(err?.message || '')
+      const msg = `${err?.code || ''} ${err?.message || ''}`
+      // spawn UNKNOWN / EFTYPE / ENOENT / EACCES = the .exe is corrupt (half download), missing,
+      // or blocked. Delete it and download a fresh copy once.
+      if (!reinstalled && /UNKNOWN|EFTYPE|ENOENT|EACCES|ENOEXEC/.test(msg) && !process.env.CLOUDFLARED_BIN) {
+        reinstalled = true
+        console.warn(`Tunnel: cloudflared.exe failed to start (${err.message}), re-downloading...`)
+        try { fs.rmSync(bin, { force: true }) } catch { /* locked: install will report it */ }
+        await install(bin)
+        await sleep(3000)
+        continue
+      }
+      const busy = /EBUSY/.test(msg)
       if (!busy || i >= attempts) {
+        if (/UNKNOWN|EFTYPE|EACCES|ENOEXEC/.test(msg)) {
+          err.message += ` (Windows refused to run ${bin}: likely blocked by antivirus / Smart App Control. Allow it, or install cloudflared yourself and set CLOUDFLARED_BIN=<path to cloudflared.exe> in server/.env)`
+        }
         if (busy) {
           err.message += ` (cloudflared.exe at ${bin} is locked: close other running servers / cloudflared.exe in Task Manager, or add an antivirus exclusion)`
         }
