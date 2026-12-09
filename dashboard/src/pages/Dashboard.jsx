@@ -5,6 +5,8 @@ import { usePolling } from '../hooks.js'
 import { getSeenAt, markSeen } from '../seen.js'
 import LatestActivity from './LatestActivity.jsx'
 import EmailTracking from './EmailTracking.jsx'
+import LinkTracking from './LinkTracking.jsx'
+import EmailDetail from './EmailDetail.jsx'
 import MyPerformance from './MyPerformance.jsx'
 import Contacts from './Contacts.jsx'
 import Settings from './Settings.jsx'
@@ -16,17 +18,21 @@ import { getUiPrefs } from '../uiPrefs.js'
 const NAV = [
   { id: 'activity', path: '/latest-activity', label: 'Latest activity', icon: '⚡' },
   { id: 'emails', path: '/email-tracking', label: 'Email tracking', icon: '✉' },
+  { id: 'links', path: '/link-tracking', label: 'Link tracking', icon: '🔗' },
   { id: 'performance', path: '/my-performance', label: 'My performance', icon: '📈' },
   { id: 'contacts', path: '/contacts', label: 'Contacts', icon: '👥' },
   { id: 'settings', path: '/settings', label: 'Settings', icon: '⚙' },
 ]
 const DEFAULT_PATH = '/latest-activity'
+const ID_RE = /^[0-9a-f]{24}$/i
 
 /** '/email-tracking/opened' -> { page: 'emails', tab: 'opened' }; unknown URLs -> null */
 function parse(pathname) {
-  const [a, b = ''] = pathname.split('/').filter(Boolean)
+  const [a, b = '', c = ''] = pathname.split('/').filter(Boolean)
+  if (a === 'emails' && ID_RE.test(b) && !c) return { page: 'detail', id: b }
   if (a === 'latest-activity' && ['', 'opens', 'clicks'].includes(b)) return { page: 'activity', tab: b || 'all' }
   if (a === 'email-tracking' && ['', 'opened', 'unopened', 'clicked'].includes(b)) return { page: 'emails', tab: b }
+  if (a === 'link-tracking' && !b) return { page: 'links' }
   if (a === 'my-performance' && !b) return { page: 'performance' }
   if (a === 'contacts' && !b) return { page: 'contacts' }
   if (a === 'settings' && ['', 'gmail', 'notifications', 'account', 'plan'].includes(b)) return { page: 'settings', tab: b || 'gmail' }
@@ -34,13 +40,18 @@ function parse(pathname) {
 }
 
 export default function Dashboard({ email, onLogout }) {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const route = parse(pathname)
+  const fromParam = new URLSearchParams(search).get('from') || ''
 
-  // "/" and unknown URLs land on Latest activity
+  // Old click routes → Link tracking module; unknown URLs → Latest activity
   useEffect(() => {
+    if (pathname === '/latest-activity/clicks' || pathname === '/email-tracking/clicked') {
+      navigate('/link-tracking', { replace: true })
+      return
+    }
     if (!route) navigate(DEFAULT_PATH, { replace: true })
-  }, [route])
+  }, [route, pathname])
 
   // Unseen opens -> sidebar badge + "(3) MailPulse" in the browser tab title
   const [opens, setOpens] = useState([])
@@ -86,7 +97,12 @@ export default function Dashboard({ email, onLogout }) {
 
   if (!route) return null
 
-  const current = NAV.find((n) => n.id === route.page)
+  const current = route.page === 'detail'
+    ? { label: 'Email details' }
+    : NAV.find((n) => n.id === route.page)
+  const navActive = route.page === 'detail'
+    ? (fromParam.startsWith('/latest-activity') ? 'activity' : fromParam.startsWith('/link-tracking') ? 'links' : 'emails')
+    : route.page
   const unread = unreadCount > 0 ? (unreadCount >= 50 ? '50+' : String(unreadCount)) : ''
   const go = (path) => (e) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return // let "open in new tab" work
@@ -102,7 +118,7 @@ export default function Dashboard({ email, onLogout }) {
         </div>
         <nav>
           {NAV.map((n) => (
-            <a key={n.id} href={n.path} className={route.page === n.id ? 'active' : ''} aria-current={route.page === n.id ? 'page' : undefined} onClick={go(n.path)}>
+            <a key={n.id} href={n.path} className={navActive === n.id ? 'active' : ''} aria-current={navActive === n.id ? 'page' : undefined} onClick={go(n.path)}>
               <span className="nav-icon">{n.icon}</span> {n.label}
               {n.id === 'activity' && unread && <span className="nav-badge" aria-label={`${unread} new opens or clicks`}>{unread}</span>}
             </a>
@@ -127,9 +143,14 @@ export default function Dashboard({ email, onLogout }) {
         <header className="topbar">
           <div className="topbar-left">
             <h1>{current.label}</h1>
-            {ui.showSignalNote && route.page !== 'settings' && (
+            {ui.showSignalNote && route.page !== 'settings' && route.page !== 'links' && (
               <p className="muted small topbar-note">
                 “Open detected” is approximate — images can be blocked, cached, or preloaded.
+              </p>
+            )}
+            {route.page === 'links' && (
+              <p className="muted small topbar-note">
+                Track which links get clicked in your emails. Included in Pro.
               </p>
             )}
           </div>
@@ -149,6 +170,8 @@ export default function Dashboard({ email, onLogout }) {
         </header>
         {route.page === 'activity' && <LatestActivity tab={route.tab} onUnauthorized={onLogout} />}
         {route.page === 'emails' && <EmailTracking tab={route.tab} onUnauthorized={onLogout} />}
+        {route.page === 'links' && <LinkTracking onUnauthorized={onLogout} />}
+        {route.page === 'detail' && <EmailDetail id={route.id} from={fromParam} onUnauthorized={onLogout} />}
         {route.page === 'performance' && <MyPerformance onUnauthorized={onLogout} />}
         {route.page === 'contacts' && <Contacts onUnauthorized={onLogout} />}
         {route.page === 'settings' && <Settings tab={route.tab} />}

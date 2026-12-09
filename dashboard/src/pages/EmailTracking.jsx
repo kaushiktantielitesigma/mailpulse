@@ -1,18 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { deleteTracking, fetchStats, fetchTracking, markSenderView } from '../services/api.js'
+import { deleteTracking, fetchGroup, fetchStats, fetchTracking, getAuth, markSenderView } from '../services/api.js'
 import { useDebounced, usePolling } from '../hooks.js'
 import { navigate, useLocation } from '../router.js'
 import Avatar from '../components/Avatar.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
-import EmailDrawer from '../components/EmailDrawer.jsx'
-import { downloadCsv, fmtDateTime, gmailOpenUrl, recipientInfo, timeAgo } from '../utils.js'
+import { isProPlan } from '../plan.js'
+import { collapseGroupEmails, displayName, downloadCsv, emailDetailPath, fmtDateTime, gmailOpenUrl, mergeGroupIntoRow, plusOthers, recipientInfo, timeAgo } from '../utils.js'
 
 const POLL_MS = 20_000
 const TABS = [
   ['', 'All emails', 'total'],
   ['opened', 'Opened emails', 'opened'],
   ['sent', 'Unopened emails', 'unopened'],
-  ['clicked', 'Clicked emails', 'clicked'],
 ]
 
 function RowMenu({ onView, onCopy, onOpenGmail, onDelete }) {
@@ -43,10 +42,11 @@ function RowMenu({ onView, onCopy, onOpenGmail, onDelete }) {
 }
 
 // URL segment -> API status filter
-const SEGMENTS = { '': '', opened: 'opened', unopened: 'sent', clicked: 'clicked' }
-const pathFor = (status) => (status === 'opened' ? '/email-tracking/opened' : status === 'sent' ? '/email-tracking/unopened' : status === 'clicked' ? '/email-tracking/clicked' : '/email-tracking')
+const SEGMENTS = { '': '', opened: 'opened', unopened: 'sent' }
+const pathFor = (status) => (status === 'opened' ? '/email-tracking/opened' : status === 'sent' ? '/email-tracking/unopened' : '/email-tracking')
 
 export default function EmailTracking({ tab = '', onUnauthorized }) {
+  const pro = isProPlan(getAuth()?.plan)
   const status = SEGMENTS[tab] ?? ''
   const [stats, setStats] = useState(null)
   const [data, setData] = useState({ items: [], page: 1, totalPages: 1, total: 0 })
@@ -64,22 +64,37 @@ export default function EmailTracking({ tab = '', onUnauthorized }) {
   const setPage = (p) => setParams({ page: typeof p === 'function' ? p(page) : p > 1 ? String(p) : '' })
   const setSort = (v) => setParams({ sort: v === 'lastOpenedAt' ? v : '', page: '' })
   const [search, setSearch] = useState(params.get('q') || '')
-  const [selected, setSelected] = useState(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
   const [updatedAt, setUpdatedAt] = useState(null)
   const q = useDebounced(search.trim())
+  const listFrom = `${pathFor(status)}${queryString || ''}`
+
+  const [rows, setRows] = useState([])
+
+  const openDetail = (t) => navigate(emailDetailPath(t.id, listFrom))
 
   const load = useCallback(async () => {
     try {
       const [list, s] = await Promise.all([fetchTracking({ page, status, q, sort }), fetchStats()])
       setData(list)
       setStats(s)
+      const collapsed = collapseGroupEmails(list.items)
+      setRows(collapsed)
       setError('')
       setUpdatedAt(new Date())
-      setSelected((cur) => (cur ? list.items.find((i) => i.id === cur.id) || cur : cur))
+      // Fill missing To/CC when pagination only returned part of a group.
+      const gids = [...new Set(collapsed.filter((r) => r.groupId).map((r) => r.groupId))]
+      if (gids.length) {
+        const payloads = await Promise.all(gids.map((id) => fetchGroup(id).catch(() => null)))
+        setRows((cur) => cur.map((row) => {
+          if (!row.groupId) return row
+          const payload = payloads[gids.indexOf(row.groupId)]
+          return payload ? mergeGroupIntoRow(row, payload) : row
+        }))
+      }
     } catch (err) {
       if (err.status === 401) return onUnauthorized()
       setError(err.message)
@@ -158,7 +173,13 @@ export default function EmailTracking({ tab = '', onUnauthorized }) {
         <div className="tab-head">
           <div className="utabs" role="tablist">
             {TABS.map(([v, label, key]) => (
-              <button key={v} role="tab" aria-selected={status === v} className={status === v ? 'active' : ''} onClick={() => switchTab(v)}>
+              <button
+                key={v}
+                role="tab"
+                aria-selected={status === v}
+                className={status === v ? 'active' : ''}
+                onClick={() => switchTab(v)}
+              >
                 {label}
                 <span className="count">{stats ? stats[key] ?? 0 : '–'}</span>
               </button>
@@ -190,53 +211,68 @@ export default function EmailTracking({ tab = '', onUnauthorized }) {
           <table className="emails-table">
             <thead>
               <tr>
-                <th>Recipient</th><th>Subject</th><th>Status</th><th>Sent</th><th>First open</th><th className="num">Opens</th><th className="num">Clicks</th><th className="act" />
+                <th>Recipient</th>
+                <th>Subject</th>
+                <th>Status</th>
+                <th>Sent</th>
+                {pro && <th>First open</th>}
+                {pro && <th className="num">Opens</th>}
+                {pro && <th className="num">Clicks</th>}
+                <th className="act" />
               </tr>
             </thead>
             <tbody>
               {loading && [0, 1, 2, 3, 4].map((i) => (
                 <tr key={`sk${i}`} aria-hidden="true">
-                  {[0, 1, 2, 3, 4, 5, 6, 7].map((c) => <td key={c}><div className="skel" /></td>)}
+                  {[0, 1, 2, 3, 4, ...(pro ? [5, 6, 7] : [5])].map((c) => <td key={c}><div className="skel" /></td>)}
                 </tr>
               ))}
               {!loading && data.items.length === 0 && (
-                <tr><td colSpan="8" className="empty">
+                <tr><td colSpan={pro ? 8 : 5} className="empty">
                   {q
                     ? 'No emails match your search.'
                     : status === 'opened'
                       ? 'No opened emails yet.'
-                      : status === 'clicked'
-                        ? 'No link clicks yet. Add a link to an email you send with MailPulse on.'
                       : status === 'sent'
                         ? 'Every tracked email has been opened 🎉'
                         : 'No tracked emails yet. Send one from Gmail with the MailPulse extension.'}
                 </td></tr>
               )}
-              {data.items.map((t) => {
+              {rows.map((t) => {
+                const people = t.recipients?.length
+                  ? t.recipients
+                  : [{ id: t.id, recipient: t.recipient, recipientName: t.recipientName, recipientType: t.recipientType || 'TO' }]
                 const r = recipientInfo(t.recipient, t.recipientName)
+                const total = people.length > 1 ? people.length : r.others + 1
+                const who = plusOthers(people[0] || r.first, total)
+                const title = people.length > 1
+                  ? people.map((p) => `${displayName(p) || p.recipient} (${p.recipientType || 'TO'})`).join(', ')
+                  : t.recipient
                 return (
-                  <tr key={t.id} className="clickable" onClick={() => setSelected(t)}>
+                  <tr key={t.groupId || t.id} className="clickable" onClick={() => openDetail(t)}>
                     <td>
                       <div className="contact">
-                        <Avatar name={r.first || t.subject} size={28} />
-                        <span className="ellipsis" title={t.recipient}>
-                          {r.first || '—'}{r.multiple && <span className="muted"> +{r.others}</span>}
-                          {t.groupId && <span className="group-pill" title="Group email: this row is one recipient">{t.recipientType || 'TO'}</span>}
+                        <Avatar name={who.name || t.subject} size={28} />
+                        <span className="ellipsis" title={title}>
+                          {who.name || '—'}
+                          {who.others > 0 && <span className="muted"> +{who.others}</span>}
                         </span>
                       </div>
                     </td>
                     <td className="ellipsis" title={t.subject}>{t.subject || '(no subject)'}</td>
                     <td><StatusBadge status={t.status} /></td>
                     <td title={fmtDateTime(t.sentAt)}>{timeAgo(t.sentAt)}</td>
-                    <td title={t.firstOpenedAt ? fmtDateTime(t.firstOpenedAt) : ''}>
-                      {t.firstOpenedAt ? timeAgo(t.firstOpenedAt) : <span className="muted">—</span>}
-                    </td>
-                    <td className="num">{t.openCount || 0}</td>
-                    <td className="num">{t.clickCount ? <b className="clickn">{t.clickCount}</b> : 0}</td>
+                    {pro && (
+                      <td title={t.firstOpenedAt ? fmtDateTime(t.firstOpenedAt) : ''}>
+                        {t.firstOpenedAt ? timeAgo(t.firstOpenedAt) : <span className="muted">—</span>}
+                      </td>
+                    )}
+                    {pro && <td className="num">{t.openCount || 0}</td>}
+                    {pro && <td className="num">{t.clickCount ? <b className="clickn">{t.clickCount}</b> : 0}</td>}
                     <td className="act">
                       <RowMenu
-                        onView={() => setSelected(t)}
-                        onCopy={() => copy(t.recipient)}
+                        onView={() => openDetail(t)}
+                        onCopy={() => copy(people.map((p) => p.recipient).filter(Boolean).join(', ') || t.recipient)}
                         onOpenGmail={() => {
                           // Open the sender-view window before the new Gmail tab loads the pixel.
                           markSenderView(t.id).catch(() => {})
@@ -264,14 +300,6 @@ export default function EmailTracking({ tab = '', onUnauthorized }) {
           </div>
         </div>
       </div>
-
-      {selected && (
-        <EmailDrawer
-          email={selected}
-          onClose={() => setSelected(null)}
-          onDeleted={() => { setSelected(null); load() }}
-        />
-      )}
     </>
   )
 }

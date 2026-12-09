@@ -1,13 +1,14 @@
 import { useCallback, useMemo, useState } from 'react'
-import { fetchFeed, fetchOne } from '../services/api.js'
+import { fetchFeed } from '../services/api.js'
 import { usePolling } from '../hooks.js'
-import { navigate } from '../router.js'
+import { navigate, useLocation } from '../router.js'
 import { getSeenAt } from '../seen.js'
 import Avatar from '../components/Avatar.jsx'
-import EmailDrawer from '../components/EmailDrawer.jsx'
-import { dayLabel, firstRecipient, fmtTime, recipientInfo, timeAgo } from '../utils.js'
+import { getAuth } from '../services/api.js'
+import { isProPlan } from '../plan.js'
+import { collapseGroupSent, dayLabel, displayName, emailDetailPath, fmtTime, plusOthers, recipientInfo, timeAgo } from '../utils.js'
 
-const TABS = [['all', 'All'], ['opens', 'Opens'], ['clicks', 'Clicks']]
+const TABS = [['all', 'All'], ['opens', 'Opens']]
 
 /** "example.com/pricing" – short, readable form of a link for the feed. */
 const shortUrl = (url) => {
@@ -20,16 +21,22 @@ const shortUrl = (url) => {
     return url
   }
 }
-const keyOf = (i) => `${i.kind}:${i.trackingId}:${i.at}`
+const keyOf = (i) => (i.kind === 'sent' && i.groupId ? `sent:${i.groupId}:${i.at}` : `${i.kind}:${i.trackingId}:${i.at}`)
 
 /* ---------- feed ---------- */
 
-function FeedRow({ item, onSelect, since }) {
+function FeedRow({ item, onSelect, since, pro }) {
+  const people = item.recipients?.length
+    ? item.recipients
+    : [{ recipient: item.recipient, recipientName: item.recipientName, recipientType: item.recipientType || 'TO', trackingId: item.trackingId }]
   const r = recipientInfo(item.recipient, item.recipientName)
+  const sentExtra = people.length > 1 ? people.length - 1 : r.others
+  const sentWho = plusOthers(people[0] || r.first, (people.length > 1 ? people.length : r.others + 1))
   const who = r.first || 'Someone'
   const open = item.kind === 'open'
   const click = item.kind === 'click'
   const isNew = (open || click) && new Date(item.at) > new Date(since)
+  const avatarName = displayName(people[0]) || item.subject
   return (
     <li
       onClick={() => onSelect(item)}
@@ -45,15 +52,21 @@ function FeedRow({ item, onSelect, since }) {
           </svg>
         ) : open ? '✓✓' : '✓'}
       </span>
-      <Avatar name={(item.recipientName || firstRecipient(item.recipient)) || item.subject} size={32} />
+      <Avatar name={avatarName} size={32} />
       <div className="grow">
         <div>
           {click ? (
-            r.multiple ? <>A link in your email to <b>{who}</b> +{r.others} was clicked</> : <><b>{who}</b> clicked a link in your email</>
+            pro
+              ? (r.multiple ? <>A link in your email to <b>{who}</b> +{r.others} was clicked</> : <><b>{who}</b> clicked a link in your email</>)
+              : <>A link in your email was clicked</>
           ) : open ? (
-            r.multiple ? <>Your email to <b>{who}</b> +{r.others} was opened</> : <><b>{who}</b> opened your email</>
+            pro
+              ? (r.multiple || item.groupId
+                ? <>Your email to <b>{who}</b>{r.multiple ? ` +${r.others}` : ''} was opened</>
+                : <><b>{who}</b> opened your email</>)
+              : <>Your email was opened</>
           ) : (
-            <>You sent an email to <b>{who}</b>{r.multiple && ` +${r.others}`}</>
+            <>You sent an email to <b>{sentWho.name}</b>{sentExtra > 0 && ` +${sentExtra}`}</>
           )}
         </div>
         <div className="muted small ellipsis">
@@ -70,19 +83,19 @@ function FeedRow({ item, onSelect, since }) {
   )
 }
 
-function Feed({ type, since, onUnauthorized, onSelect }) {
+function Feed({ type, since, onUnauthorized, onSelect, pro }) {
   const [items, setItems] = useState([])
   const [next, setNext] = useState(null)
   const [loading, setLoading] = useState(true)
   const [more, setMore] = useState(false)
   const [error, setError] = useState('')
-
   const load = useCallback(async () => {
     try {
       const r = await fetchFeed({ type })
+      const incoming = r.items.filter((i) => i.kind !== 'click')
       setItems((cur) => {
         const seen = new Set(cur.map(keyOf))
-        const fresh = r.items.filter((i) => !seen.has(keyOf(i)))
+        const fresh = incoming.filter((i) => !seen.has(keyOf(i)))
         return [...fresh, ...cur].sort((a, b) => new Date(b.at) - new Date(a.at))
       })
       // only the very first load decides where "Load more" starts
@@ -103,9 +116,10 @@ function Feed({ type, since, onUnauthorized, onSelect }) {
     setMore(true)
     try {
       const r = await fetchFeed({ type, before: next })
+      const incoming = r.items.filter((i) => i.kind !== 'click')
       setItems((cur) => {
         const seen = new Set(cur.map(keyOf))
-        return [...cur, ...r.items.filter((i) => !seen.has(keyOf(i)))]
+        return [...cur, ...incoming.filter((i) => !seen.has(keyOf(i)))]
       })
       setNext(r.nextBefore ?? false)
     } catch (err) {
@@ -117,8 +131,9 @@ function Feed({ type, since, onUnauthorized, onSelect }) {
   }
 
   const groups = useMemo(() => {
+    const collapsed = collapseGroupSent(items)
     const out = []
-    for (const it of items) {
+    for (const it of collapsed) {
       const label = dayLabel(it.at)
       const last = out[out.length - 1]
       if (last && last.label === label) last.items.push(it)
@@ -135,15 +150,13 @@ function Feed({ type, since, onUnauthorized, onSelect }) {
         <div className="empty big">
           {type === 'opens'
             ? 'No opens detected yet. When someone opens a tracked email, it shows up here.'
-            : type === 'clicks'
-              ? 'No link clicks yet. Add a link to an email you send with MailPulse on, and clicks will show up here.'
-              : 'No activity yet. Send an email from Gmail with the MailPulse extension.'}
+            : 'No activity yet. Send an email from Gmail with the MailPulse extension.'}
         </div>
       )}
       {groups.map((g) => (
         <section key={g.label}>
           <h4 className="day">{g.label}</h4>
-          <ul className="act-list">{g.items.map((i) => <FeedRow key={keyOf(i)} item={i} onSelect={onSelect} since={since} />)}</ul>
+          <ul className="act-list">{g.items.map((i) => <FeedRow key={keyOf(i)} item={i} onSelect={onSelect} since={since} pro={pro} />)}</ul>
         </section>
       ))}
       {next && (
@@ -158,38 +171,30 @@ function Feed({ type, since, onUnauthorized, onSelect }) {
 /* ---------- page ---------- */
 
 export default function LatestActivity({ tab, onUnauthorized }) {
-  // opens newer than the last visit get a "NEW" flag (captured once when the page opens)
   const [since] = useState(getSeenAt)
-  const [selected, setSelected] = useState(null)
-  const [error, setError] = useState('')
-  const [refresh, setRefresh] = useState(0)
-
-  const openItem = async (item) => {
-    try {
-      setSelected(await fetchOne(item.trackingId))
-    } catch (err) {
-      if (err.status === 401) return onUnauthorized()
-      setError(err.status === 404 ? 'That email no longer exists.' : err.message)
-    }
-  }
+  const { pathname } = useLocation()
+  const from = tab === 'all' ? '/latest-activity' : `/latest-activity/${tab}`
+  const pro = isProPlan(getAuth()?.plan)
 
   return (
-    <>
-      <div className="card">
-        <div className="tab-head">
-          <div className="utabs" role="tablist">
-            {TABS.map(([v, label]) => (
-              <button key={v} role="tab" aria-selected={tab === v} className={tab === v ? 'active' : ''} onClick={() => navigate(v === 'all' ? '/latest-activity' : `/latest-activity/${v}`)}>{label}</button>
-            ))}
-          </div>
+    <div className="card">
+      <div className="tab-head">
+        <div className="utabs" role="tablist">
+          {TABS.map(([v, label]) => (
+            <button key={v} role="tab" aria-selected={tab === v} className={tab === v ? 'active' : ''} onClick={() => navigate(v === 'all' ? '/latest-activity' : `/latest-activity/${v}`)}>
+              {label}
+            </button>
+          ))}
         </div>
-        {error && <div className="error">{error}</div>}
-        <Feed key={`${tab}-${refresh}`} type={tab} since={since} onUnauthorized={onUnauthorized} onSelect={openItem} />
       </div>
-
-      {selected && (
-        <EmailDrawer email={selected} onClose={() => setSelected(null)} onDeleted={() => { setSelected(null); setRefresh((n) => n + 1) }} />
-      )}
-    </>
+      <Feed
+        key={`${tab}-${pathname}-${pro ? 'pro' : 'free'}`}
+        type={tab === 'clicks' ? 'opens' : tab}
+        since={since}
+        onUnauthorized={onUnauthorized}
+        pro={pro}
+        onSelect={(item) => navigate(emailDetailPath(item.trackingId, from))}
+      />
+    </div>
   )
 }

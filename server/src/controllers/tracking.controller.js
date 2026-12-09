@@ -300,7 +300,12 @@ export async function getActivity(req, res) {
   res.json({ items: await recentOpens(req.user.id, limit) })
 }
 
-const who = (t) => ({ recipient: t?.recipient ?? '', recipientName: t?.recipientName || '', groupId: t?.groupId ? String(t.groupId) : null })
+const who = (t) => ({
+  recipient: t?.recipient ?? '',
+  recipientName: t?.recipientName || '',
+  groupId: t?.groupId ? String(t.groupId) : null,
+  recipientType: t?.recipientType || null,
+})
 
 const feedSchema = z.object({
   type: z.enum(['all', 'opens', 'clicks']).default('all'),
@@ -324,10 +329,10 @@ export async function getFeed(req, res) {
   // Opens/clicks belong to this user's emails that have any. Bounded so one account can't force a huge scan.
   const [opened, clicked] = await Promise.all([
     wantOpens
-      ? Tracking.find({ userId, openCount: { $gt: 0 } }).sort({ lastOpenedAt: -1 }).limit(1000).select('recipient recipientName groupId subject').lean()
+      ? Tracking.find({ userId, openCount: { $gt: 0 } }).sort({ lastOpenedAt: -1 }).limit(1000).select('recipient recipientName groupId recipientType subject').lean()
       : [],
     wantClicks
-      ? Tracking.find({ userId, clickCount: { $gt: 0 } }).sort({ lastClickedAt: -1 }).limit(1000).select('recipient recipientName groupId subject').lean()
+      ? Tracking.find({ userId, clickCount: { $gt: 0 } }).sort({ lastClickedAt: -1 }).limit(1000).select('recipient recipientName groupId recipientType subject').lean()
       : [],
   ])
   const info = new Map([...opened, ...clicked].map((t) => [String(t._id), t]))
@@ -347,12 +352,45 @@ export async function getFeed(req, res) {
           .select('trackingId linkId occurredAt')
           .lean()
       : [],
+    // Fetch extra when grouping: one compose with To+CC+BCC becomes several Tracking rows.
     wantSent
-      ? Tracking.find({ userId, sentAt: { $lt: cutoff } }).sort({ sentAt: -1 }).limit(limit).select('recipient recipientName groupId subject sentAt').lean()
+      ? Tracking.find({ userId, sentAt: { $lt: cutoff } }).sort({ sentAt: -1 }).limit(limit * 3).select('recipient recipientName groupId recipientType subject sentAt').lean()
       : [],
   ])
   const linkRows = clickEvents.length ? await Link.find({ _id: { $in: clickEvents.map((c) => c.linkId) } }).select('url').lean() : []
   const urlOf = new Map(linkRows.map((l) => [String(l._id), l.url]))
+
+  // One "sent" row per compose: group To/CC/BCC trackings that share groupId.
+  const TYPE_ORDER = { TO: 0, CC: 1, BCC: 2 }
+  const sentItems = []
+  const sentGroupAt = new Map()
+  for (const t of sent) {
+    const gid = t.groupId ? String(t.groupId) : null
+    const person = {
+      trackingId: String(t._id),
+      recipient: t.recipient,
+      recipientName: t.recipientName || '',
+      recipientType: t.recipientType || 'TO',
+    }
+    if (!gid) {
+      sentItems.push({ kind: 'sent', at: t.sentAt, trackingId: String(t._id), ...who(t), subject: t.subject, recipients: [person] })
+      continue
+    }
+    const idx = sentGroupAt.get(gid)
+    if (idx == null) {
+      sentGroupAt.set(gid, sentItems.length)
+      sentItems.push({ kind: 'sent', at: t.sentAt, trackingId: String(t._id), ...who(t), subject: t.subject, recipients: [person] })
+      continue
+    }
+    const row = sentItems[idx]
+    if (!row.recipients.some((r) => r.trackingId === person.trackingId)) row.recipients.push(person)
+    if ((person.recipientType || 'TO') === 'TO' && (row.recipientType || 'TO') !== 'TO') {
+      Object.assign(row, { trackingId: String(t._id), ...who(t) })
+    }
+  }
+  for (const row of sentItems) {
+    row.recipients.sort((a, b) => (TYPE_ORDER[a.recipientType] ?? 9) - (TYPE_ORDER[b.recipientType] ?? 9))
+  }
 
   // The newest `limit` of the union always sit inside the newest `limit` of each source.
   const items = [
@@ -371,7 +409,7 @@ export async function getFeed(req, res) {
         url: urlOf.get(String(e.linkId)) ?? '',
       }
     }),
-    ...sent.map((t) => ({ kind: 'sent', at: t.sentAt, trackingId: String(t._id), ...who(t), subject: t.subject })),
+    ...sentItems,
   ]
     .sort((a, b) => new Date(b.at) - new Date(a.at))
     .slice(0, limit)

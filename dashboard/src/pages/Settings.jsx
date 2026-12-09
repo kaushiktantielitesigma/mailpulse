@@ -329,7 +329,7 @@ export default function Settings({ tab = 'gmail' }) {
               <a href="/plans" className="btn plan-update-btn" onClick={goPlans}>
                 Update plan
               </a>
-              <p className="muted small">Link click tracking is on Pro. Compare plans anytime.</p>
+              <p className="muted small">Who opened, open counts, and link tracking are on Pro. Compare plans anytime.</p>
             </div>
           </div>
         </section>

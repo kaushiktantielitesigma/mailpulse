@@ -1,7 +1,6 @@
 /**
  * Shared plan copy for landing, /plans, onboarding /pricing, and Settings → Plan.
- * Pricing for Pro/Team is not finalized yet — feature split is:
- * Free = open tracking; Pro = + link click tracking.
+ * Free = open yes/no. Pro = who opened, how many times, when, + link click tracking.
  */
 
 export const PLANS = [
@@ -10,14 +9,14 @@ export const PLANS = [
     name: 'Free',
     price: '$0',
     sub: 'forever, no card needed',
-    tagline: 'See who opens your emails — free forever.',
+    tagline: 'Know when an email was opened — free forever.',
     features: [
-      'Open detection with ✓✓ marks in Gmail',
-      'Dashboard, activity feed & timeline',
+      'Open detection (opened / not opened)',
+      '✓✓ marks in Gmail when opened',
+      'Dashboard & email list',
       'Contacts view',
       'Desktop & in-Gmail notifications',
       'Per-email tracking switch',
-      'No ads or signature added to your emails',
     ],
     cta: 'Start for free',
     available: true,
@@ -27,12 +26,13 @@ export const PLANS = [
     name: 'Pro',
     price: 'TBD',
     sub: 'pricing not set yet',
-    tagline: 'Open tracking plus link click tracking. Price coming soon.',
+    tagline: 'See who opened, how often, and which links they clicked.',
     features: [
       'Everything in Free',
+      'Who opened each email',
+      'Open counts & full timeline',
       'Link click tracking',
-      'Click counts on tracked emails',
-      'Top links & click insights',
+      'Click counts & top links',
     ],
     cta: 'Coming soon',
     available: false,
@@ -55,10 +55,11 @@ export const PLANS = [
 ]
 
 export const COMPARE = [
-  ['Email open detection', true, true, true],
+  ['Open detection (opened / not)', true, true, true],
   ['✓ / ✓✓ marks in Gmail', true, true, true],
-  ['Dashboard, activity & timeline', true, true, true],
-  ['Contacts view', true, true, true],
+  ['Who opened', false, true, true],
+  ['Open counts & timeline', false, true, true],
+  ['Dashboard & contacts', true, true, true],
   ['Notifications', true, true, true],
   ['Link click tracking', false, true, true],
   ['Click insights & top links', false, true, true],
@@ -68,4 +69,4 @@ export const COMPARE = [
 ]
 
 export const PLAN_NOTE =
-  'Link click tracking is a Pro feature. Free keeps open detection forever. Pro and Team pricing will be announced when ready.'
+  'Free shows whether an email was opened. Pro unlocks who opened, how many times, and link click tracking. Pro and Team pricing will be announced when ready.'
