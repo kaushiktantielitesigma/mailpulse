@@ -61,7 +61,7 @@ export default function MiniDashboard({ email, onLogout }) {
                 <StatusBadge status={e.status} />
                 <div className="grow">
                   <div className="ellipsis">{e.subject || '(no subject)'}</div>
-                  <div className="muted small ellipsis">{e.recipient || '—'}</div>
+                  <div className="muted small ellipsis">{e.recipientName || e.recipient || '—'}</div>
                 </div>
                 <div className="muted small right">
                   {e.openCount > 0

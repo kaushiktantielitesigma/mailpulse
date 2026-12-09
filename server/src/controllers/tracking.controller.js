@@ -6,6 +6,7 @@ import PixelHitEvent from '../models/PixelHitEvent.js'
 import { config } from '../config/env.js'
 import Link from '../models/Link.js'
 import ClickEvent from '../models/ClickEvent.js'
+import EmailGroup from '../models/EmailGroup.js'
 import { createTrackingToken, hashTrackingToken } from '../services/token.service.js'
 import { MAX_LINKS_PER_EMAIL, sanitizeLinks } from '../services/links.service.js'
 
@@ -25,6 +26,7 @@ const listSchema = z.object({
   status: z.enum(['sent', 'opened', 'clicked']).optional(),
   q: z.string().trim().max(100).optional(),
   sort: z.enum(['sentAt', 'lastOpenedAt']).default('sentAt'),
+  groupId: z.string().regex(/^[0-9a-f]{24}$/i).optional(),
 })
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -43,6 +45,10 @@ export const toDto = (t) => ({
   firstClickedAt: t.firstClickedAt ?? null,
   lastClickedAt: t.lastClickedAt ?? null,
   gmailLink: t.gmailLink || null,
+  // Group email (one record per recipient): null for single-recipient / older emails.
+  groupId: t.groupId ? String(t.groupId) : null,
+  recipientName: t.recipientName || '',
+  recipientType: t.recipientType || null,
 })
 
 const SAFE_SELECT = '-trackingTokenHash -userId -__v'
@@ -135,14 +141,15 @@ export async function createTracking(req, res) {
 }
 
 export async function listTracking(req, res) {
-  const { page, limit, status, q, sort } = listSchema.parse(req.query)
+  const { page, limit, status, q, sort, groupId } = listSchema.parse(req.query)
   const filter = {
     userId: req.user.id,
+    ...(groupId ? { groupId } : {}),
     ...(status === 'clicked' ? { clickCount: { $gt: 0 } } : status ? { status } : {}),
   }
   if (q) {
     const rx = new RegExp(escapeRegex(q), 'i')
-    filter.$or = [{ recipient: rx }, { subject: rx }]
+    filter.$or = [{ recipient: rx }, { recipientName: rx }, { subject: rx }]
   }
   const sortSpec = sort === 'lastOpenedAt' ? { lastOpenedAt: -1, sentAt: -1 } : { sentAt: -1 }
 
@@ -230,6 +237,10 @@ export async function deleteTracking(req, res) {
     ClickEvent.deleteMany({ trackingId: tracking._id }),
     Link.deleteMany({ trackingId: tracking._id }),
   ])
+  // Last recipient of a group removed -> the group goes too.
+  if (tracking.groupId && !(await Tracking.exists({ groupId: tracking.groupId }))) {
+    await EmailGroup.deleteOne({ _id: tracking.groupId, userId: req.user.id })
+  }
   res.status(204).end()
 }
 
@@ -289,6 +300,8 @@ export async function getActivity(req, res) {
   res.json({ items: await recentOpens(req.user.id, limit) })
 }
 
+const who = (t) => ({ recipient: t?.recipient ?? '', recipientName: t?.recipientName || '', groupId: t?.groupId ? String(t.groupId) : null })
+
 const feedSchema = z.object({
   type: z.enum(['all', 'opens', 'clicks']).default('all'),
   limit: z.coerce.number().int().min(1).max(100).default(30),
@@ -311,10 +324,10 @@ export async function getFeed(req, res) {
   // Opens/clicks belong to this user's emails that have any. Bounded so one account can't force a huge scan.
   const [opened, clicked] = await Promise.all([
     wantOpens
-      ? Tracking.find({ userId, openCount: { $gt: 0 } }).sort({ lastOpenedAt: -1 }).limit(1000).select('recipient subject').lean()
+      ? Tracking.find({ userId, openCount: { $gt: 0 } }).sort({ lastOpenedAt: -1 }).limit(1000).select('recipient recipientName groupId subject').lean()
       : [],
     wantClicks
-      ? Tracking.find({ userId, clickCount: { $gt: 0 } }).sort({ lastClickedAt: -1 }).limit(1000).select('recipient subject').lean()
+      ? Tracking.find({ userId, clickCount: { $gt: 0 } }).sort({ lastClickedAt: -1 }).limit(1000).select('recipient recipientName groupId subject').lean()
       : [],
   ])
   const info = new Map([...opened, ...clicked].map((t) => [String(t._id), t]))
@@ -335,7 +348,7 @@ export async function getFeed(req, res) {
           .lean()
       : [],
     wantSent
-      ? Tracking.find({ userId, sentAt: { $lt: cutoff } }).sort({ sentAt: -1 }).limit(limit).select('recipient subject sentAt').lean()
+      ? Tracking.find({ userId, sentAt: { $lt: cutoff } }).sort({ sentAt: -1 }).limit(limit).select('recipient recipientName groupId subject sentAt').lean()
       : [],
   ])
   const linkRows = clickEvents.length ? await Link.find({ _id: { $in: clickEvents.map((c) => c.linkId) } }).select('url').lean() : []
@@ -345,7 +358,7 @@ export async function getFeed(req, res) {
   const items = [
     ...openEvents.map((e) => {
       const t = info.get(String(e.trackingId))
-      return { kind: 'open', at: e.occurredAt, trackingId: String(e.trackingId), recipient: t?.recipient ?? '', subject: t?.subject ?? '' }
+      return { kind: 'open', at: e.occurredAt, trackingId: String(e.trackingId), ...who(t), subject: t?.subject ?? '' }
     }),
     ...clickEvents.map((e) => {
       const t = info.get(String(e.trackingId))
@@ -353,12 +366,12 @@ export async function getFeed(req, res) {
         kind: 'click',
         at: e.occurredAt,
         trackingId: String(e.trackingId),
-        recipient: t?.recipient ?? '',
+        ...who(t),
         subject: t?.subject ?? '',
         url: urlOf.get(String(e.linkId)) ?? '',
       }
     }),
-    ...sent.map((t) => ({ kind: 'sent', at: t.sentAt, trackingId: String(t._id), recipient: t.recipient, subject: t.subject })),
+    ...sent.map((t) => ({ kind: 'sent', at: t.sentAt, trackingId: String(t._id), ...who(t), subject: t.subject })),
   ]
     .sort((a, b) => new Date(b.at) - new Date(a.at))
     .slice(0, limit)

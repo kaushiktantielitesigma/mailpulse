@@ -21,22 +21,51 @@ function markIcon(opened) {
   return `<svg viewBox="${box}" aria-hidden="true" style="display:block;${size}"><path d="${CHECK}" ${stroke}/>${second}</svg>`
 }
 
-let index = new Map()
+let index = new Map() // subject -> tracked emails with that subject, newest first
+let groups = new Map() // groupId -> every recipient record of that group email
 let latestRecent = []
 
 function rebuildIndex(data) {
   latestRecent = data?.recent || []
   index = new Map()
+  groups = new Map()
   for (const email of data?.recent || []) {
     const key = normalizeSubject(email.subject)
-    if (key && !index.has(key)) index.set(key, email) // recent[] is newest first
+    if (key) index.set(key, [...(index.get(key) || []), email]) // recent[] is newest first
+    if (email.groupId) groups.set(email.groupId, [...(groups.get(email.groupId) || []), email])
   }
+}
+
+/**
+ * The tracked email shown on a row. Group emails are sent as one copy per recipient, so the Sent list has one
+ * row per recipient: prefer the record whose recipient is on the row, else the newest with that subject.
+ */
+function emailForRow(row, subjectEl) {
+  const list = subjectEl && index.get(normalizeSubject(subjectEl.textContent))
+  if (!list?.length) return null
+  const onRow = new Set([...row.querySelectorAll('span[email]')].map((s) => (s.getAttribute('email') || '').toLowerCase()))
+  return list.find((e) => e.groupId && onRow.has((e.recipient || '').toLowerCase())) || list[0]
+}
+
+const nameOf = (e) => e.recipientName || e.recipient
+
+/** "2 of 3 opened: Yash, Priya" for a group email. */
+function groupLine(email) {
+  const members = groups.get(email.groupId) || [email]
+  const opened = members
+    .filter((m) => m.openCount > 0)
+    .sort((a, b) => new Date(a.firstOpenedAt) - new Date(b.firstOpenedAt))
+  return `group email · ${opened.length} of ${members.length} opened${opened.length ? `: ${opened.map(nameOf).join(', ')}` : ''}`
 }
 
 const clicksText = (email) => (email.clickCount > 0 ? `${email.clickCount} click${email.clickCount > 1 ? 's' : ''}` : '')
 
 function describe(email) {
   const clicks = clicksText(email) ? ` · ${clicksText(email)}` : ''
+  if (email.groupId) {
+    const own = email.openCount > 0 ? `${nameOf(email)} opened (${email.openCount}×, last ${timeAgo(email.lastOpenedAt)})` : `${nameOf(email)}: no open yet`
+    return `MailPulse: ${own}${clicks} · ${groupLine(email)}`
+  }
   if (email.openCount > 0) {
     const times = email.openCount > 1 ? `${email.openCount} opens` : '1 open'
     return `MailPulse: open detected · ${times}${clicks} · last ${timeAgo(email.lastOpenedAt)} (approximate)`
@@ -53,15 +82,17 @@ function decorateRows() {
   document.querySelectorAll('tr.zA').forEach((row) => {
     const subjectEl = row.querySelector('.bog')
     const existing = row.querySelector(`.${MARK}`)
-    const email = subjectEl && index.get(normalizeSubject(subjectEl.textContent))
+    const email = emailForRow(row, subjectEl)
 
     if (!email) {
       existing?.remove()
       return
     }
     // A click also means the email was read (even if the image was blocked), so it earns the blue ✓✓.
-    const opened = email.openCount > 0 || email.clickCount > 0
-    const stamp = `${LOOK}:${opened ? 2 : 1}:${email.openCount}:${email.lastOpenedAt}:${email.clickCount ?? 0}`
+    // Group email shown as one Sent row: ✓✓ as soon as ANY recipient opened it.
+    const members = email.groupId ? groups.get(email.groupId) || [email] : [email]
+    const opened = members.some((m) => m.openCount > 0 || m.clickCount > 0)
+    const stamp = `${LOOK}:${email.id}:${opened ? 2 : 1}:${email.openCount}:${email.lastOpenedAt}:${email.clickCount ?? 0}:${email.groupId ? groupLine(email) : ''}`
     if (existing && existing.dataset.stamp === stamp) return
 
     const el = existing || document.createElement('span')

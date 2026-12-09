@@ -90,7 +90,7 @@ export default function App() {
               {overview && overview.activity.length === 0 && <li className="empty">No opens detected yet.</li>}
               {overview?.activity.slice(0, 5).map((a) => (
                 <li key={a.id}>
-                  <span className="avatar">{(a.recipient || '?').replace(/[^a-z0-9]/gi, '').charAt(0).toUpperCase() || '?'}</span>
+                  <span className="avatar">{(a.recipientName || a.recipient || '?').replace(/[^a-z0-9]/gi, '').charAt(0).toUpperCase() || '?'}</span>
                   <div className="grow">
                     <div className="line"><OpenLine item={a} /></div>
                     <div className="sub">{a.subject || '(no subject)'} · {timeAgo(a.lastOpenedAt)}{a.openCount > 1 ? ` · ${a.openCount} opens` : ''}{a.clickCount > 0 ? ` · ${a.clickCount} click${a.clickCount > 1 ? 's' : ''}` : ''}</div>

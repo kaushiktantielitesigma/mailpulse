@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 // The extension's compose-side link logic is plain DOM/string code, so it is tested here with tiny fake nodes.
-import { ORIGINAL_ATTR, collectLinks, normalizeUrl, rewriteLinks } from '../../extension/src/content/linkRewriter.js'
+import { ORIGINAL_ATTR, collectLinks, normalizeUrl, rewriteLinks, splitTextUrls } from '../../extension/src/content/linkRewriter.js'
 
 function anchor(href, text = '') {
   const attrs = new Map(href === undefined ? [] : [['href', href]])
@@ -12,6 +12,26 @@ function anchor(href, text = '') {
   }
 }
 const bodyOf = (...anchors) => ({ querySelectorAll: () => anchors })
+
+describe('splitTextUrls (plain-text addresses typed or pasted in the body)', () => {
+  it('finds https:// and www. addresses and leaves trailing punctuation out', () => {
+    expect(splitTextUrls('see https://www.miihealth.ai/technology')).toEqual([
+      { text: 'see ' },
+      { text: 'https://www.miihealth.ai/technology', url: 'https://www.miihealth.ai/technology' },
+    ])
+    expect(splitTextUrls('Open www.example.com/a, then (https://x.org/b).')).toEqual([
+      { text: 'Open ' },
+      { text: 'www.example.com/a', url: 'https://www.example.com/a' },
+      { text: ', then (' },
+      { text: 'https://x.org/b', url: 'https://x.org/b' },
+      { text: ').' },
+    ])
+  })
+  it('ignores text without a web address and Gmail links', () => {
+    expect(splitTextUrls('hello team')).toEqual([{ text: 'hello team' }])
+    expect(splitTextUrls('mail.google.com https://mail.google.com/mail/u/0')).toEqual([{ text: 'mail.google.com https://mail.google.com/mail/u/0' }])
+  })
+})
 
 describe('normalizeUrl', () => {
   it('accepts web links and rejects everything else', () => {

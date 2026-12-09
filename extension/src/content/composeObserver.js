@@ -34,7 +34,10 @@ function queryAll(root, selector) {
   return []
 }
 
-const EMAIL_RE = /[^\s<>,;"']+@[^\s<>,;"']+\.[^\s<>,;"']+/g
+/** First match inside this compose window, looking a few levels above `root` like queryAll. */
+export const findInCompose = (root, selector) => queryAll(root, selector)[0] ?? null
+
+const EMAIL_RE =/[^\s<>,;"']+@[^\s<>,;"']+\.[^\s<>,;"']+/g
 
 export function readCompose(root) {
   const body = root.querySelector(BODY)
@@ -61,6 +64,107 @@ export function readCompose(root) {
   return { body, subject: subject.trim(), recipient: [...recipients].join(', ') }
 }
 
+// ---------- group tracking: To / CC / BCC with names ----------
+
+const ADDR_RE = /(?:"?([^"<>,;]*?)"?\s*<)?([^\s<>,;"']+@[^\s<>,;"']+\.[^\s<>,;"']+)>?/g
+const CHIP = '[data-hovercard-id*="@"], span[email]'
+const FIELDS = [
+  ['TO', 'to', /^to\b/i],
+  ['CC', 'cc', /^cc\b/i],
+  ['BCC', 'bcc', /^bcc\b/i],
+]
+
+function chipOf(n) {
+  const email = (n.getAttribute('data-hovercard-id') || n.getAttribute('email') || '').trim().toLowerCase()
+  if (!email.includes('@')) return null
+  let name = n.getAttribute('data-name') || n.getAttribute('name') || ''
+  if (!name) {
+    const text = (n.textContent || '').trim()
+    if (text && !text.includes('@') && text.length <= 100) name = text
+  }
+  return { email, name: name.trim() }
+}
+
+export function parseAddresses(value) {
+  const out = []
+  for (const m of String(value || '').matchAll(ADDR_RE)) out.push({ email: m[2].toLowerCase(), name: (m[1] || '').trim() })
+  return out
+}
+
+const isFieldInput = (n) => FIELDS.some(([, , rx]) => rx.test(n.getAttribute('aria-label') || ''))
+
+/** The recipient field box that holds `input` and none of the other recipient fields. */
+function fieldBox(input, root) {
+  let node = input.parentElement
+  let best = null
+  for (let i = 0; i < 8 && node && node !== root.parentElement; i++) {
+    const others = [...node.querySelectorAll('input[aria-label], textarea[aria-label]')].filter((f) => f !== input && isFieldInput(f))
+    if (others.length) break
+    best = node
+    if (node.querySelector(CHIP)) return node
+    node = node.parentElement
+  }
+  return best
+}
+
+/**
+ * Every recipient with name and type: [{ email, name, type: 'TO'|'CC'|'BCC' }], one per address
+ * (To wins over CC, CC over BCC). Chips that cannot be tied to a field count as TO: each copy lists only
+ * its own recipient anyway, so the type is only used for display.
+ */
+export function readRecipients(root) {
+  const body = root.querySelector(BODY)
+  const byEmail = new Map()
+  const add = (r, type) => {
+    if (!r?.email) return
+    const known = byEmail.get(r.email)
+    if (known) {
+      if (r.name && !known.name) known.name = r.name
+      return
+    }
+    byEmail.set(r.email, { email: r.email, name: r.name || '', type })
+  }
+  const notInBody = (n) => !body?.contains(n)
+  for (const [type, field, rx] of FIELDS) {
+    queryAll(root, `input[name="${field}"], textarea[name="${field}"]`).forEach((n) => parseAddresses(n.value).forEach((r) => add(r, type)))
+    queryAll(root, 'input[aria-label], textarea[aria-label]')
+      .filter((n) => rx.test(n.getAttribute('aria-label') || ''))
+      .forEach((input) => {
+        fieldBox(input, root)
+          ?.querySelectorAll(CHIP)
+          .forEach((chip) => notInBody(chip) && add(chipOf(chip), type))
+        parseAddresses(input.value).forEach((r) => add(r, type))
+      })
+  }
+  queryAll(root, CHIP).forEach((chip) => notInBody(chip) && add(chipOf(chip), 'TO'))
+  return [...byEmail.values()]
+}
+
+/** The Gmail account this compose sends from. */
+export function readFromEmail(root) {
+  const from = parseAddresses(queryAll(root, 'input[name="from"]').find((n) => n.value)?.value)[0]?.email
+  if (from) return from
+  const account = document.querySelector('a[aria-label*="@"][href*="accounts.google.com"]')
+  const fromLabel = parseAddresses(account?.getAttribute('aria-label'))[0]?.email
+  if (fromLabel) return fromLabel
+  return parseAddresses(document.title)[0]?.email || ''
+}
+
+/** Display name of the signed-in Gmail account ("Google Account: Deep Patel (x@gmail.com)"), or ''. */
+export function readFromName(root) {
+  const from = parseAddresses(queryAll(root, 'input[name="from"]').find((n) => n.value)?.value)[0]?.name
+  if (from) return from
+  const label = document.querySelector('a[aria-label*="@"][href*="accounts.google.com"]')?.getAttribute('aria-label') || ''
+  const m = /:\s*([^()\n]+?)\s*\(/.exec(label)
+  return m ? m[1].trim() : ''
+}
+
+/** https://mail.google.com/mail/u/N/ of this tab, or undefined. */
+export function gmailBase() {
+  const m = /^\/mail\/u\/(\d{1,2})\//.exec(location.pathname)
+  return m ? `https://mail.google.com/mail/u/${m[1]}/` : undefined
+}
+
 export function isTrackingOn(root) {
   // Switch hidden: follow the saved default instead of a checkbox that is not on screen.
   if (root.dataset.mailpulseSilent) return root.dataset.mailpulseSilent !== 'off'
@@ -68,13 +172,15 @@ export function isTrackingOn(root) {
   return !input || input.checked
 }
 
-export function showBanner(root, text) {
+export function showBanner(root, text, tone = 'error') {
   clearBanner(root)
   const banner = document.createElement('div')
   banner.className = BANNER_CLASS
   banner.textContent = text
   banner.style.cssText =
-    'margin:6px 12px;padding:6px 10px;border-radius:6px;background:#fef2f2;color:#991b1b;font:12px system-ui,sans-serif;'
+    tone === 'info'
+      ? 'margin:6px 12px;padding:6px 10px;border-radius:6px;background:#eff6ff;color:#1e40af;font:12px system-ui,sans-serif;'
+      : 'margin:6px 12px;padding:6px 10px;border-radius:6px;background:#fef2f2;color:#991b1b;font:12px system-ui,sans-serif;'
   const toggle = root.querySelector(`.${TOGGLE_CLASS}`)
   const host = toggle?.parentElement?.closest('table, div') || root
   host.insertAdjacentElement('afterend', banner)

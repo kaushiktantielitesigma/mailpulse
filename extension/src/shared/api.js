@@ -36,6 +36,8 @@ async function request(path, { method = 'GET', body, token } = {}) {
       data.details?.[0]?.message || data.error || `Request failed (${res.status})`,
     )
     err.status = res.status
+    if (data.code) err.code = data.code
+    err.data = data
     throw err
   }
   return data
@@ -108,6 +110,23 @@ export async function createTracking({ recipient, subject, links = [] }) {
       err.code = 'NOT_SIGNED_IN'
       err.message = 'MailPulse session expired. Click the extension icon to sign in again.'
     }
+    throw err
+  }
+}
+
+/** Group email: the server sends one Gmail API copy per recipient, each with its own pixel. */
+export async function sendGroup(payload) {
+  const auth = await getAuth()
+  if (!auth?.token) throw Object.assign(new Error('Not signed in to MailPulse.'), { code: 'NOT_SIGNED_IN' })
+  try {
+    return await request('/api/tracking/group/send', { method: 'POST', body: payload, token: auth.token })
+  } catch (err) {
+    if (err.status === 401) {
+      await clearAuth()
+      err.code = 'NOT_SIGNED_IN'
+      err.message = 'MailPulse session expired. Click the extension icon to sign in again.'
+    }
+    if (err.status === 413) err.code = 'TOO_LARGE'
     throw err
   }
 }

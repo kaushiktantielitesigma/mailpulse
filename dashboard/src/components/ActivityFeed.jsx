@@ -8,10 +8,10 @@ export default function ActivityFeed({ items, onSelect }) {
       {items.length === 0 && <div className="empty small">No opens detected yet.</div>}
       <ul>
         {items.map((a) => {
-          const r = recipientInfo(a.recipient)
+          const r = recipientInfo(a.recipient, a.recipientName)
           return (
           <li key={a.id} onClick={() => onSelect?.(a)}>
-            <Avatar name={firstRecipient(a.recipient) || a.subject} size={30} />
+            <Avatar name={(a.recipientName || firstRecipient(a.recipient)) || a.subject} size={30} />
             <div className="grow">
               <div>
                 {r.multiple ? (

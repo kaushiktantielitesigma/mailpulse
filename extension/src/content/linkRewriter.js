@@ -23,6 +23,67 @@ export function normalizeUrl(raw) {
   return u.href.length <= MAX_URL_LENGTH ? u.href : null
 }
 
+// A web address typed or pasted as plain text ("https://a.com/x", "www.a.com"). Gmail only turns these into
+// links on its servers after Send, so MailPulse links them first (same result) to be able to track them.
+const TEXT_URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi
+const TRAILING_PUNCT_RE = /[.,;:!?'")\]}]+$/
+
+/** Splits text into plain parts and web addresses: [{ text }, { text, url }, …]. Pure, for tests. */
+export function splitTextUrls(text = '') {
+  const parts = []
+  let last = 0
+  for (const m of String(text).matchAll(TEXT_URL_RE)) {
+    let raw = m[0]
+    const trail = TRAILING_PUNCT_RE.exec(raw)
+    // "see https://a.com/x." -> the final "." (or ",", ")" …) is sentence punctuation, not part of the address
+    if (trail) raw = raw.slice(0, raw.length - trail[0].length)
+    if (raw.endsWith('(') || !raw) continue
+    const url = normalizeUrl(/^www\./i.test(raw) ? `https://${raw}` : raw)
+    if (!url) continue
+    if (m.index > last) parts.push({ text: text.slice(last, m.index) })
+    parts.push({ text: raw, url })
+    last = m.index + raw.length
+  }
+  if (last < text.length) parts.push({ text: text.slice(last) })
+  return parts
+}
+
+/**
+ * Turns plain-text web addresses in the body into real links, so they can be tracked. Text already inside a
+ * link is left alone. Returns how many links were made.
+ */
+export function linkifyText(body) {
+  const doc = body?.ownerDocument
+  if (!doc) return 0
+  const textNodes = []
+  const walk = (node) => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === 3) textNodes.push(child)
+      else if (child.nodeType === 1 && !/^(A|SCRIPT|STYLE)$/i.test(child.nodeName)) walk(child)
+    }
+  }
+  walk(body)
+  let made = 0
+  for (const node of textNodes) {
+    const parts = splitTextUrls(node.nodeValue || '')
+    if (!parts.some((p) => p.url)) continue
+    const frag = doc.createDocumentFragment()
+    for (const p of parts) {
+      if (!p.url) {
+        frag.appendChild(doc.createTextNode(p.text))
+        continue
+      }
+      const a = doc.createElement('a')
+      a.setAttribute('href', p.url)
+      a.textContent = p.text
+      frag.appendChild(a)
+      made++
+    }
+    node.parentNode.replaceChild(frag, node)
+  }
+  return made
+}
+
 const anchorsOf = (body) => [...(body?.querySelectorAll?.('a[href]') ?? [])]
 
 /**

@@ -51,6 +51,29 @@ Google sign-in uses identity only (email); MailPulse never requests access to re
    - `dashboard/.env` → `VITE_GOOGLE_CLIENT_ID=...`
 6. Restart `npm run dev`. The "Continue with Google" button now appears on the Connect Gmail page. Placeholder values (`replace_with...`) keep it disabled.
 
+### Per-recipient group tracking setup (Gmail API, `gmail.send`)
+
+Lets MailPulse show *which* To / CC / BCC recipient opened a group email ("Yash opened", then "Priya opened").
+
+1. Same Google project: **APIs & Services → Library → Gmail API → Enable**.
+2. **OAuth consent screen → Scopes**: add `.../auth/gmail.send` (a *sensitive* scope: Google verification is needed before
+   people outside *Test users* can use it; no paid security audit). Keep your test Gmail under *Test users* until then.
+3. **Credentials →** the same *Web application* client → **Authorized redirect URIs**: `http://localhost:5000/api/gmail/callback`
+   (production: `https://<api-domain>/api/gmail/callback`). Copy its **Client secret**.
+4. `server/.env`: `GOOGLE_CLIENT_SECRET=...`, `GMAIL_OAUTH_REDIRECT_URI=<the URI above>`, and in production
+   `GMAIL_TOKEN_KEY=<64 hex chars>` (encrypts stored refresh tokens).
+5. Dashboard → **Settings → Gmail → Connect Gmail**, with the same Gmail account you send from.
+
+How it works: when you press Send on an email with 2–20 recipients, the extension hands the body to the server, which sends
+**one copy per recipient through the Gmail API**, each with its own tracking pixel and link tokens, then discards the
+Gmail draft. Each copy shows only that recipient in *To* (so BCC stays private, and reply-all reaches only you), and your
+Sent folder shows one email per recipient. Every recipient gets their own record, so opens, counts, first-open
+notifications, Sender View and Sent-list marks all work per person.
+
+Sent the normal way (one shared pixel, tracked as a whole) instead: replies and forwards, emails with attachments or
+pasted images, more than 20 recipients, Gmail not connected, or a different Gmail account than the connected one.
+`server/scripts/gmail-send-prototype.mjs` is a standalone script to try Gmail API sending on a test account.
+
 ## Features
 
 **Inside Gmail**
@@ -66,7 +89,7 @@ Google sign-in uses identity only (email); MailPulse never requests access to re
 - **Latest activity** feed and a **Contacts** page (per-recipient emails sent, opens, last contacted, last open).
 - **Link click tracking** (a "Pro" feature in the plan, free for everyone during early access): when you send, every web link in the email is replaced by a MailPulse redirect (`/l/<token>`). A click is recorded and the recipient is sent on to the original page. Shown in Latest activity (**Clicks** tab), Email tracking (**Clicked emails** tab + Clicks column), the email drawer (links with click counts), My performance (click-through rate, clicks per day, most clicked links), the Gmail widget and Chrome notifications ("have a link clicked" option).
 - **Latest activity**, **Email tracking** and **My performance** have their own URLs (`/latest-activity[/opens|/clicks]`, `/email-tracking[/opened|/unopened|/clicked]`, `/my-performance`). In production, serve `index.html` for all these paths (SPA fallback).
-- Multi-recipient emails: a pixel cannot tell *who* opened, so the UI says "Your email to X +N was opened" and per-contact opens are only counted for single-recipient emails.
+- Multi-recipient emails: with Gmail connected (see *Per-recipient group tracking*), each recipient gets their own copy and record, so the UI says "Yash opened your email" and the email drawer lists every recipient with status, first/last open and count. Without it, one pixel cannot tell *who* opened, so the UI says "Your email to X +N was opened".
 
 ## Using it
 
@@ -108,5 +131,6 @@ ignored. A long proxy mute is intentionally avoided so immediate opens can notif
 tracking tools — at the cost of occasional false opens if something fetches the image without a
 manual open.
 
-**CC / multiple recipients:** one shared pixel cannot tell *which* To/Cc address opened. Notifications
+**CC / multiple recipients:** one shared pixel cannot tell *which* To/Cc address opened. With per-recipient
+group tracking each person gets their own copy and pixel, so notifications name the person. Without it, they
 say someone among the recipients may have opened, not a specific person.

@@ -25,6 +25,13 @@ const trackingSchema = new mongoose.Schema(
     // are Gmail loading the image for the sender, not the recipient: they are ignored (not counted, no alert).
     senderViewFrom: { type: Date, default: null },
     senderViewUntil: { type: Date, default: null },
+    // Group tracking: one Tracking per recipient of a group email, all sharing groupId.
+    // Absent on single-recipient and older records, which keep working unchanged.
+    groupId: { type: mongoose.Schema.Types.ObjectId, ref: 'EmailGroup', default: null },
+    recipientName: { type: String, default: '', maxlength: 200 },
+    recipientType: { type: String, enum: ['TO', 'CC', 'BCC', null], default: null },
+    // Gmail API id of the copy sent to this recipient.
+    gmailMessageId: { type: String, default: '', maxlength: 32 },
   },
   { timestamps: true },
 )
@@ -32,6 +39,7 @@ const trackingSchema = new mongoose.Schema(
 trackingSchema.index({ trackingTokenHash: 1 }, { unique: true })
 trackingSchema.index({ userId: 1, sentAt: -1 })
 trackingSchema.index({ userId: 1, lastOpenedAt: -1 })
+trackingSchema.index({ groupId: 1 })
 // Retention: documents are deleted automatically.
 trackingSchema.index(
   { createdAt: 1 },

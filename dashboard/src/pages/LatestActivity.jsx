@@ -25,7 +25,7 @@ const keyOf = (i) => `${i.kind}:${i.trackingId}:${i.at}`
 /* ---------- feed ---------- */
 
 function FeedRow({ item, onSelect, since }) {
-  const r = recipientInfo(item.recipient)
+  const r = recipientInfo(item.recipient, item.recipientName)
   const who = r.first || 'Someone'
   const open = item.kind === 'open'
   const click = item.kind === 'click'
@@ -45,7 +45,7 @@ function FeedRow({ item, onSelect, since }) {
           </svg>
         ) : open ? '✓✓' : '✓'}
       </span>
-      <Avatar name={firstRecipient(item.recipient) || item.subject} size={32} />
+      <Avatar name={(item.recipientName || firstRecipient(item.recipient)) || item.subject} size={32} />
       <div className="grow">
         <div>
           {click ? (

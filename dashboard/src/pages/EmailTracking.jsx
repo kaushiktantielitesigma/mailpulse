@@ -213,7 +213,7 @@ export default function EmailTracking({ tab = '', onUnauthorized }) {
                 </td></tr>
               )}
               {data.items.map((t) => {
-                const r = recipientInfo(t.recipient)
+                const r = recipientInfo(t.recipient, t.recipientName)
                 return (
                   <tr key={t.id} className="clickable" onClick={() => setSelected(t)}>
                     <td>
@@ -221,6 +221,7 @@ export default function EmailTracking({ tab = '', onUnauthorized }) {
                         <Avatar name={r.first || t.subject} size={28} />
                         <span className="ellipsis" title={t.recipient}>
                           {r.first || '—'}{r.multiple && <span className="muted"> +{r.others}</span>}
+                          {t.groupId && <span className="group-pill" title="Group email: this row is one recipient">{t.recipientType || 'TO'}</span>}
                         </span>
                       </div>
                     </td>

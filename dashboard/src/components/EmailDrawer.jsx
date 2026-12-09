@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { deleteTracking, fetchEvents, fetchLinks } from '../services/api.js'
 import StatusBadge from './StatusBadge.jsx'
+import GroupRecipients from './GroupRecipients.jsx'
 import { fmtDateTime, timeAgo } from '../utils.js'
 
 export default function EmailDrawer({ email, onClose, onDeleted }) {
@@ -55,7 +56,7 @@ export default function EmailDrawer({ email, onClose, onDeleted }) {
         </div>
 
         <dl className="facts">
-          <dt>To</dt><dd>{email.recipient || '—'}</dd>
+          <dt>To</dt><dd>{email.recipientName ? `${email.recipientName} <${email.recipient}>` : email.recipient || '—'}{email.recipientType && email.recipientType !== 'TO' ? ` (${email.recipientType})` : ''}</dd>
           <dt>Status</dt><dd><StatusBadge status={email.status} /></dd>
           <dt>Sent</dt><dd>{fmtDateTime(email.sentAt)}</dd>
           <dt>First open detected</dt><dd>{fmtDateTime(email.firstOpenedAt)}</dd>
@@ -63,6 +64,8 @@ export default function EmailDrawer({ email, onClose, onDeleted }) {
           <dt>Open signals</dt><dd>{email.openCount}</dd>
           <dt>Link clicks</dt><dd>{email.clickCount || 0}{email.lastClickedAt ? ` (last ${timeAgo(email.lastClickedAt)})` : ''}</dd>
         </dl>
+
+        {email.groupId && <GroupRecipients groupId={email.groupId} currentId={email.id} refreshKey={`${email.openCount}:${email.clickCount}`} />}
 
         {links.length > 0 && (
           <>

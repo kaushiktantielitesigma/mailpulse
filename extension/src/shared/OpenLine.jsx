@@ -2,7 +2,7 @@ import { recipientInfo } from './format.js'
 
 /** "<name> opened your email" – or, for multi-recipient emails, an honest wording. */
 export default function OpenLine({ item, maybe = false }) {
-  const r = recipientInfo(item.recipient)
+  const r = recipientInfo(item.recipient, item.recipientName)
   if (r.multiple) {
     return (
       <>
@@ -19,7 +19,7 @@ export default function OpenLine({ item, maybe = false }) {
 
 /** "<name> clicked a link in your email" – same honesty rules as OpenLine. */
 export function ClickLine({ item, maybe = false }) {
-  const r = recipientInfo(item.recipient)
+  const r = recipientInfo(item.recipient, item.recipientName)
   if (r.multiple) {
     return (
       <>

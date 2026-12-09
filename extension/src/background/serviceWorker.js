@@ -1,4 +1,4 @@
-import { DASHBOARD_URL, createTracking, getOverview, markSenderView, saveGmailLink } from '../shared/api.js'
+import { DASHBOARD_URL, createTracking, getOverview, markSenderView, saveGmailLink, sendGroup } from '../shared/api.js'
 import { getPrefs } from '../shared/notifPrefs.js'
 
 const POLL_ALARM = 'mailpulse-poll'
@@ -19,6 +19,8 @@ async function fetchOverview({ force = false } = {}) {
 const parts = (item) => (item.recipient || '').split(',').map((s) => s.trim()).filter(Boolean)
 
 function who(item) {
+  // Group emails: one record per recipient, so the name is exact ("Yash opened your email").
+  if (item.groupId) return item.recipientName || parts(item)[0] || 'A recipient'
   const list = parts(item)
   // Shared CC/To pixel cannot tell which address opened — stay honest.
   return list.length > 1 ? `someone among ${list[0]} +${list.length - 1}` : list[0] || 'A recipient'
@@ -27,7 +29,10 @@ function who(item) {
 const subjectOf = (item) => `“${item.subject || '(no subject)'}”`
 
 const TEXT = {
-  first: (i) => ({ title: 'Open detected', message: `${who(i)} may have opened ${subjectOf(i)}` }),
+  first: (i) => ({
+    title: i.groupId ? `${who(i)} opened your email` : 'Open detected',
+    message: i.groupId ? `${subjectOf(i)}${i.recipientType && i.recipientType !== 'TO' ? ` (${i.recipientType})` : ''}` : `${who(i)} may have opened ${subjectOf(i)}`,
+  }),
   multiple: (i) => ({ title: 'Opened multiple times', message: `${who(i)}: ${subjectOf(i)} has ${i.openCount} open signals` }),
   reopened: (i) => ({ title: 'Opened again', message: `${who(i)} may have reopened ${subjectOf(i)} after a long time` }),
   click: (i) => ({
@@ -138,7 +143,9 @@ async function checkForNewOpens() {
   // in-Gmail toast misses a race. Other kinds still skip when the user is already watching Gmail.
   const seeingItInGmail = await userIsLookingAtGmailWithWidget()
   if (events.length) {
-    for (const { kind, item } of events.slice(0, 3)) {
+    // Group emails can produce several first opens at once (one per recipient): show them all, in open order.
+    events.sort((a, b) => new Date(a.item.firstOpenedAt || 0) - new Date(b.item.firstOpenedAt || 0))
+    for (const { kind, item } of events.slice(0, 6)) {
       if (seeingItInGmail && kind !== 'notOpened' && kind !== 'first') continue
       const text = TEXT[kind](item, prefs.notOpenedHours)
       // Stable ids: first/click notify once per email (re-open must not create a new popup).
@@ -212,6 +219,16 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         sendResponse({ ok: true, trackingId: data.trackingId, pixelUrl: data.pixelUrl, linkUrls: data.linkUrls || [] })
       })
       .catch((err) => sendResponse({ ok: false, code: err.code, error: err.message }))
+    return true
+  }
+
+  if (msg?.type === 'SEND_GROUP') {
+    sendGroup(msg.payload)
+      .then((data) => {
+        cache = { at: 0, data: null } // new records -> refresh marks quickly
+        sendResponse({ ok: true, data })
+      })
+      .catch((err) => sendResponse({ ok: false, code: err.code, status: err.status, error: err.message, failed: err.data?.failed }))
     return true
   }
 

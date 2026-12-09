@@ -6,7 +6,7 @@ import { markSeen, refresh, subscribe } from '../overviewClient.js'
 import OpenLine, { ClickLine } from '../../shared/OpenLine.jsx'
 import NotificationSettings from './NotificationSettings.jsx'
 
-const who = (item) => item.recipient?.split(',')[0]?.trim() || 'Someone'
+const who = (item) => item.recipientName || item.recipient?.split(',')[0]?.trim() || 'Someone'
 const initial = (item) => who(item).replace(/[^a-z0-9]/gi, '').charAt(0).toUpperCase() || '?'
 
 function useOverview() {

@@ -4,6 +4,7 @@ import { getAuth } from '../services/api.js'
 import { getExtensionSettings, setExtensionSettings } from '../services/extensionBridge.js'
 import { getUiPrefs, setUiPrefs } from '../uiPrefs.js'
 import { PLANS } from '../planData.js'
+import GroupTrackingCard from '../components/GroupTrackingCard.jsx'
 
 const HOURS = [6, 12, 24, 48, 72]
 const DEFAULT_PREFS = { firstOpen: true, notOpened: false, notOpenedHours: 24, multipleOpens: false, reopened: false, linkClicks: true }
@@ -150,6 +151,7 @@ export default function Settings({ tab = 'gmail' }) {
 
       {section === 'gmail' && (
         <section className="appear">
+          <GroupTrackingCard />
           <h2>What MailPulse shows in Gmail</h2>
           <p className="muted small">Turn a row off to hide that piece inside Gmail. The preview on the right is what the switch controls.</p>
           {looking && <p className="muted small">Checking the extension…</p>}

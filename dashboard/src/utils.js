@@ -39,9 +39,10 @@ export function gmailOpenUrl(t) {
 }
 
 /** A pixel can't tell WHICH of several recipients opened an email, so don't claim it. */
-export function recipientInfo(recipient) {
+/** Group emails are tracked per recipient (one record each), so `name` is that one person. */
+export function recipientInfo(recipient, name = '') {
   const list = (recipient || '').split(',').map((s) => s.trim()).filter(Boolean)
-  return { first: list[0] || '', others: Math.max(0, list.length - 1), multiple: list.length > 1 }
+  return { first: name || list[0] || '', others: Math.max(0, list.length - 1), multiple: list.length > 1 }
 }
 export const initialOf = (s) => (s || '').replace(/[^a-z0-9]/gi, '').charAt(0).toUpperCase() || '?'
 
@@ -80,7 +81,7 @@ export function dayLabel(value) {
 }
 export const fmtTime = (d) => new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
-/** "2h 5m", "3d" … for how long an email took to get its first open. */
+/** "2h 5m", "3d" ï¿½ for how long an email took to get its first open. */
 export function fmtDuration(ms) {
   const m = Math.round(ms / 60000)
   if (m < 1) return '<1m'

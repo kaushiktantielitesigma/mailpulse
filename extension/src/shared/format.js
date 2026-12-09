@@ -8,10 +8,13 @@ export function timeAgo(value) {
   return new Date(value).toLocaleDateString()
 }
 
-/** A pixel can't tell WHICH of several recipients opened an email, so don't claim it. */
-export function recipientInfo(recipient) {
+/**
+ * A shared pixel can't tell WHICH of several recipients opened an email, so don't claim it.
+ * Group emails are tracked per recipient (one record each), so their recipient name is exact.
+ */
+export function recipientInfo(recipient, name = '') {
   const list = (recipient || '').split(',').map((s) => s.trim()).filter(Boolean)
-  return { first: list[0] || '', others: Math.max(0, list.length - 1), multiple: list.length > 1 }
+  return { first: name || list[0] || '', others: Math.max(0, list.length - 1), multiple: list.length > 1 }
 }
 
 export const normalizeSubject = (s) =>

@@ -2,36 +2,155 @@ import {
   SEND_BUTTON,
   clearBanner,
   findComposeRoot,
+  findInCompose,
+  gmailBase,
   isTrackingOn,
   readCompose,
+  readFromEmail,
+  readFromName,
+  readRecipients,
   showBanner,
 } from './composeObserver.js'
 import { hasPixel, injectPixel } from './pixelInjector.js'
-import { collectLinks, rewriteLinks } from './linkRewriter.js'
+import { collectLinks, linkifyText, rewriteLinks } from './linkRewriter.js'
+import { buildGroupTemplate, groupBlocker } from './groupTemplate.js'
 import { API_BASE_URL } from '../shared/api.js'
 
 // Per compose window state. WeakMap -> no leaks, no token mixing between windows.
 const states = new WeakMap()
 const stateFor = (root) => {
-  if (!states.has(root)) states.set(root, { processing: false, sendUntrackedOnce: false })
+  if (!states.has(root)) states.set(root, { processing: false, sendUntrackedOnce: false, groupSent: false })
   return states.get(root)
 }
 
-function requestTracking(recipient, subject, links) {
-  return new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage({ type: 'CREATE_TRACKING', recipient, subject, links }, (res) => {
+// Server answers meaning "nothing was sent, send the normal way instead".
+const FALLBACK_CODES = new Set([
+  'GMAIL_NOT_CONFIGURED',
+  'GMAIL_NOT_CONNECTED',
+  'GMAIL_ACCOUNT_MISMATCH',
+  'GMAIL_TOKEN_FAILED',
+  'GMAIL_SEND_FAILED',
+  'NOT_A_GROUP',
+  'BAD_TEMPLATE',
+  'TOO_LARGE',
+])
+
+const ask = (message) =>
+  new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage(message, (res) => {
       if (chrome.runtime.lastError) return reject(new Error('MailPulse extension was reloaded. Refresh Gmail.'))
-      if (!res?.ok) return reject(new Error(res?.error || 'Tracking failed'))
       resolve(res)
     })
   })
+
+async function requestTracking(recipient, subject, links) {
+  const res = await ask({ type: 'CREATE_TRACKING', recipient, subject, links })
+  if (!res?.ok) throw new Error(res?.error || 'Tracking failed')
+  return res
 }
 
-// Programmatically press Send after the pixel has been inserted.
-function fireSend(btn) {
+// Programmatically press a Gmail button (Send, Discard draft).
+function press(btn) {
   for (const type of ['mousedown', 'mouseup', 'click']) {
     btn.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }))
   }
+}
+
+/** Short message at the bottom of the Gmail page (the compose window may already be gone). */
+function pageToast(text, tone = 'info', ms = 9000) {
+  const el = document.createElement('div')
+  el.textContent = text
+  el.setAttribute('role', 'status')
+  el.style.cssText = `position:fixed;left:24px;bottom:24px;z-index:2147483646;max-width:440px;padding:10px 14px;border-radius:8px;
+    font:13px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.18);
+    ${tone === 'error' ? 'background:#fef2f2;color:#991b1b;' : 'background:#1f2937;color:#fff;'}`
+  document.body.appendChild(el)
+  setTimeout(() => el.remove(), ms)
+}
+
+const DISCARD = 'div[role="button"][aria-label^="Discard draft"], div[role="button"][data-tooltip^="Discard draft"]'
+
+const nameOf = (r) => r.name || r.email
+
+// Once per page: tell the user why a group email was tracked as a whole.
+let fallbackHintShown = false
+function fallbackHint(code) {
+  if (fallbackHintShown) return
+  fallbackHintShown = true
+  const why = {
+    GMAIL_NOT_CONNECTED: 'Connect Gmail in MailPulse Settings to see which recipient opened a group email.',
+    GMAIL_NOT_CONFIGURED: 'Per-recipient tracking is not set up on the MailPulse server.',
+    GMAIL_ACCOUNT_MISMATCH: 'Per-recipient tracking is connected for a different Gmail account.',
+  }[code]
+  if (why) pageToast(`MailPulse tracked this email as a whole. ${why}`)
+}
+
+/**
+ * Group email: one Gmail API copy per recipient, each with its own pixel. Resolves to
+ * 'sent' (done, draft discarded), or 'fallback' (nothing was sent; use the normal tracked send).
+ * Throws when it is unknown whether anything was sent (then nothing else is sent automatically).
+ */
+async function sendAsGroup(root, { body, subject }) {
+  const recipients = readRecipients(root)
+  const fromEmail = readFromEmail(root)
+  console.info('[MailPulse] group check', { recipients, fromEmail, subject })
+  const find = (sel) => findInCompose(root, sel)
+  const blocker = groupBlocker({ root, body, subject, recipients, find }) || (fromEmail ? null : 'sender account not found')
+  if (blocker) {
+    console.info(`[MailPulse] sent as one tracked email (not per recipient): ${blocker}`)
+    // Several recipients but not split: say why, so a "who opened" gap is never silent.
+    if (recipients.length > 1) pageToast(`MailPulse tracked this email as a whole (${blocker}), so it cannot show which recipient opened it.`)
+    return 'fallback'
+  }
+
+  const { html, links } = buildGroupTemplate(body, API_BASE_URL)
+  showBanner(root, `MailPulse: sending to ${recipients.length} recipients…`, 'info')
+  const payload = { subject, fromEmail, fromName: readFromName(root), gmailBase: gmailBase(), html, links, recipients }
+  const res = await ask({ type: 'SEND_GROUP', payload })
+
+  if (!res?.ok) {
+    console.info('[MailPulse] group send not used:', res?.code, res?.error)
+    if (FALLBACK_CODES.has(res?.code) || res?.status === 413) {
+      fallbackHint(res?.code)
+      if (!['GMAIL_NOT_CONNECTED', 'GMAIL_NOT_CONFIGURED', 'GMAIL_ACCOUNT_MISMATCH'].includes(res?.code)) {
+        pageToast(`MailPulse tracked this email as a whole: ${res?.error || res?.code}`)
+      }
+      return 'fallback'
+    }
+    if (res?.code === 'NETWORK') {
+      // The request may or may not have reached Gmail: never resend automatically.
+      throw new Error('Could not reach the MailPulse server, so it is unknown whether the copies were sent. Check your Sent folder before sending again.')
+    }
+    throw new Error(res?.error || 'Group send failed.')
+  }
+
+  const { sent = [], failed = [] } = res.data
+  stateFor(root).groupSent = true
+  const discard = root.querySelector(DISCARD)
+  if (discard) press(discard)
+  else showBanner(root, 'MailPulse sent this email to every recipient. Close this draft without sending.', 'info')
+
+  if (failed.length) {
+    pageToast(
+      `MailPulse sent to ${sent.map(nameOf).join(', ')}. NOT sent to ${failed.map(nameOf).join(', ')}: ${failed[0].error}. Send it to them again.`,
+      'error',
+      20000,
+    )
+  } else {
+    pageToast(`Sent to ${sent.length} recipients. MailPulse will tell you who opens it.`)
+  }
+  return 'sent'
+}
+
+/** Single tracked email (also the fallback for group emails): one pixel, then Gmail's own Send. */
+async function sendTracked(sendBtn, { body, subject, recipient }) {
+  // Link click tracking: swap the web links for MailPulse redirect URLs (links stay visually unchanged).
+  linkifyText(body) // Gmail would link typed/pasted addresses after Send anyway; doing it now lets us track them
+  const links = collectLinks(body, API_BASE_URL)
+  const { pixelUrl, linkUrls } = await requestTracking(recipient, subject, links)
+  if (links.length && linkUrls?.length) rewriteLinks(body, linkUrls)
+  if (!injectPixel(body, pixelUrl)) throw new Error('Could not insert the tracking pixel.')
+  press(sendBtn) // pixel is now present -> our handler lets this one through
 }
 
 /**
@@ -41,10 +160,17 @@ function fireSend(btn) {
 function intercept(root, sendBtn, event) {
   if (!root || !sendBtn) return false
   const state = stateFor(root)
-  const { body, subject, recipient } = readCompose(root)
+  const compose = readCompose(root)
 
+  if (state.groupSent) {
+    // Copies already went out through MailPulse: sending the draft too would deliver it twice.
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    showBanner(root, 'MailPulse already sent this email to every recipient. Discard this draft.', 'info')
+    return true
+  }
   if (!isTrackingOn(root)) return false // tracking off: leave the email completely untouched
-  if (hasPixel(body)) return false // pixel already inserted: let Gmail send
+  if (hasPixel(compose.body)) return false // pixel already inserted: let Gmail send
   if (state.sendUntrackedOnce) {
     // User saw the failure message and clicked Send again on purpose.
     state.sendUntrackedOnce = false
@@ -59,14 +185,15 @@ function intercept(root, sendBtn, event) {
   clearBanner(root)
   ;(async () => {
     try {
-      if (!body) throw new Error('Plain-text compose mode is not supported for tracking.')
-      // Link click tracking: swap the web links for MailPulse redirect URLs (links stay visually unchanged).
-      const links = collectLinks(body, API_BASE_URL)
-      const { pixelUrl, linkUrls } = await requestTracking(recipient, subject, links)
-      if (links.length && linkUrls?.length) rewriteLinks(body, linkUrls)
-      if (!injectPixel(body, pixelUrl)) throw new Error('Could not insert the tracking pixel.')
+      if (!compose.body) throw new Error('Plain-text compose mode is not supported for tracking.')
+      const outcome = await sendAsGroup(root, compose)
+      if (outcome === 'sent') {
+        state.processing = false
+        return
+      }
+      clearBanner(root)
+      await sendTracked(sendBtn, compose)
       state.processing = false
-      fireSend(sendBtn) // pixel is now present -> our handler lets this one through
     } catch (err) {
       state.processing = false
       state.sendUntrackedOnce = true

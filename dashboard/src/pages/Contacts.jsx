@@ -73,7 +73,7 @@ export default function Contacts({ onUnauthorized }) {
       </div>
 
       <p className="note">
-        Contacts are built from the emails you tracked. When an email has several recipients, a pixel request cannot tell who opened it, so opens are only counted for emails sent to a single recipient.
+        Contacts are built from the emails you tracked. When an email has several recipients, a shared pixel cannot tell who opened it, so its opens are only counted per contact when it was sent as one copy per recipient (connect Gmail in Settings).
       </p>
     </div>
   )
