@@ -727,32 +727,133 @@
 .lp-quotes b { display: block; font-size: 0.92rem; }
 .lp-quotes small { color: var(--lp-muted); font-size: 0.8rem; }
 
-/* CTA banner */
+/* CTA banner — reference: blue bar + waves + chrome CTA */
 .lp-cta-banner {
   padding: 8px 28px 0;
   margin-bottom: 0;
 }
 .lp-cta-banner-inner {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding: 36px 40px;
-  border-radius: 18px;
-  background:
-    radial-gradient(600px 200px at 10% 0%, rgba(147, 197, 253, 0.25), transparent 60%),
-    linear-gradient(115deg, #0b1f3a, #123a7a 50%, #1a56db);
+  gap: 22px 36px;
+  padding: 32px 40px 40px;
+  border-radius: 22px;
+  overflow: hidden;
+  background: #2563eb;
   color: #fff;
-  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.18);
+  box-shadow: 0 18px 44px rgba(37, 99, 235, 0.28);
 }
-.lp-cta-banner-inner h2 {
+.lp-cta-left {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+.lp-cta-illus {
+  position: relative;
+  flex: none;
+  width: 86px;
+  height: 74px;
+}
+.lp-cta-envelope {
+  width: 86px;
+  height: 72px;
+  display: block;
+  filter: drop-shadow(0 8px 16px rgba(15, 23, 42, 0.2));
+}
+.lp-cta-spark {
+  position: absolute;
+  background: #7dd3fc;
+  border-radius: 999px;
+  opacity: 0.95;
+}
+.lp-cta-spark-a { width: 16px; height: 3px; top: 6px; left: 4px; transform: rotate(-32deg); }
+.lp-cta-spark-b { width: 11px; height: 3px; top: 16px; left: -2px; transform: rotate(-32deg); background: #bae6fd; }
+.lp-cta-spark-c { width: 8px; height: 3px; top: 0; left: 24px; transform: rotate(-32deg); background: #38bdf8; }
+
+.lp-cta-copy {
+  min-width: 0;
+}
+.lp-cta-copy h2 {
   margin: 0;
-  flex: 1;
-  font-size: clamp(1.35rem, 2.4vw, 1.85rem);
+  font-size: clamp(1.4rem, 2.4vw, 1.95rem);
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  font-weight: 750;
   color: #fff;
   max-width: 18ch;
 }
+.lp-cta-copy p {
+  margin: 8px 0 0;
+  font-size: 0.98rem;
+  line-height: 1.4;
+  font-weight: 450;
+  color: rgba(255, 255, 255, 0.9);
+  max-width: 36ch;
+}
+
+.lp a.lp-cta-chrome,
+.lp-cta-chrome {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  flex: none;
+  padding: 12px 22px 12px 12px;
+  border-radius: 999px;
+  background: #fff;
+  color: #111827 !important;
+  font-weight: 750;
+  font-size: 0.98rem;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  white-space: nowrap;
+}
+.lp a.lp-cta-chrome:hover,
+.lp-cta-chrome:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.2);
+  color: #111827 !important;
+}
+.lp-cta-chrome-ico {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: block;
+}
+.lp-cta-arrow {
+  font-size: 1.1rem;
+  line-height: 1;
+  color: #111827;
+  margin-left: 2px;
+}
+
+.lp-cta-waves {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 34px;
+  pointer-events: none;
+  z-index: 0;
+}
+.lp-cta-waves svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.lp-cta-waves .w1 { fill: #2dd4bf; }
+.lp-cta-waves .w2 { fill: #fbbf24; }
+.lp-cta-waves .w3 { fill: #fb7185; }
 
 /* footer */
 .lp-foot {
@@ -1009,8 +1110,19 @@
   .lp-feature-split { gap: 28px; }
   .lp-plans { max-width: 420px; }
   .lp-nav nav a:not(.lp-btn):not(.lp-nav-login) { display: none; }
-  .lp-cta-banner-inner { justify-content: center; text-align: center; }
-  .lp-cta-banner-inner h2 { max-width: none; }
+  .lp-cta-banner-inner {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 28px 24px 40px;
+  }
+  .lp-cta-left {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .lp-cta-copy h2,
+  .lp-cta-copy p { max-width: none; }
   .lp-section { padding: 64px 0; }
 }
 
@@ -1019,5 +1131,11 @@
   .lp-more article { padding: 12px 8px; }
   .lp-shell { padding-left: 20px; padding-right: 20px; }
   .lp-cta-banner { padding-left: 20px; padding-right: 20px; }
+  .lp-cta-chrome {
+    width: 100%;
+    justify-content: center;
+    white-space: normal;
+    text-align: left;
+  }
   .lp-plan { min-height: 0; }
 }

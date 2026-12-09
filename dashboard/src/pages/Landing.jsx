@@ -26,7 +26,7 @@ const FEATURE_DETAIL = {
     tag: 'Link Tracking',
     title: 'See which links get clicked',
     body: 'Track clicks on links in your emails so you know what recipients care about.',
-    bullets: ['Click counts per email', 'Early-access on Free', 'Clear activity in the dashboard'],
+    bullets: ['Click counts per email', 'Pro plan feature', 'Clear activity in the dashboard'],
   },
   notif: {
     tag: 'Notifications',
@@ -62,28 +62,28 @@ const PLANS_UI = [
     name: 'Free',
     monthly: 0,
     yearly: 0,
-    features: ['Open detection with ✓✓ marks', 'Dashboard & activity feed', 'Early-access link tracking', 'Gmail integration'],
+    features: ['Open detection with ✓✓ marks', 'Dashboard & activity feed', 'Contacts & notifications', 'Gmail integration'],
     cta: 'Get Started Free',
     available: true,
   },
   {
     id: 'pro',
     name: 'Pro',
-    monthly: 1.99,
-    yearly: 1.59,
+    monthly: null,
+    yearly: null,
     badge: 'Most Popular',
-    features: ['Unlimited tracking', 'Link click tracking', 'Campaigns & analytics', 'Priority support'],
-    cta: 'Start Pro Trial',
+    features: ['Everything in Free', 'Link click tracking', 'Click counts & top links', 'Price coming soon'],
+    cta: 'Coming soon',
     available: false,
     highlight: true,
   },
   {
     id: 'business',
-    name: 'Business',
-    monthly: 3.99,
-    yearly: 3.19,
-    features: ['Everything in Pro', 'Team management', 'Advanced analytics', 'Dedicated support'],
-    cta: 'Contact Sales',
+    name: 'Team',
+    monthly: null,
+    yearly: null,
+    features: ['Everything in Pro', 'Shared team dashboard', 'Team analytics', 'Admin controls'],
+    cta: 'Coming soon',
     available: false,
   },
 ]
@@ -284,12 +284,19 @@ export default function Landing() {
           <div className="lp-plans">
             {PLANS_UI.map((p) => {
               const price = yearly ? p.yearly : p.monthly
+              const priced = typeof price === 'number'
               return (
                 <article key={p.id} className={`lp-plan${p.highlight ? ' hot' : ''}`}>
                   {p.badge && <div className="lp-plan-badge">{p.badge}</div>}
                   <h3>{p.name}</h3>
                   <p className="lp-price">
-                    ${price.toFixed(price % 1 ? 2 : 0)} <span>/month</span>
+                    {priced ? (
+                      <>
+                        ${price.toFixed(price % 1 ? 2 : 0)} <span>/month</span>
+                      </>
+                    ) : (
+                      <>TBD <span>pricing soon</span></>
+                    )}
                   </p>
                   <ul>
                     {p.features.map((f) => (
@@ -308,7 +315,7 @@ export default function Landing() {
             })}
           </div>
           <p className="lp-plans-note">
-            Free is available now. Pro and Business pricing is illustrative — details may change.{' '}
+            Free includes open detection. Link click tracking is Pro — pricing coming soon.{' '}
             <a href="/plans" onClick={go('/plans')}>See full plans →</a>
           </p>
         </div>
@@ -336,8 +343,46 @@ export default function Landing() {
 
       <section className="lp-shell lp-cta-banner lp-reveal">
         <div className="lp-cta-banner-inner">
-          <h2>Make Gmail more powerful with MailPulse</h2>
-          <a href={START} className="lp-btn light" onClick={go(START)}>Add to Gmail – It’s Free</a>
+          <div className="lp-cta-left">
+            <div className="lp-cta-illus" aria-hidden="true">
+              <span className="lp-cta-spark lp-cta-spark-a" />
+              <span className="lp-cta-spark lp-cta-spark-b" />
+              <span className="lp-cta-spark lp-cta-spark-c" />
+              <svg className="lp-cta-envelope" viewBox="0 0 96 80" fill="none">
+                <rect x="8" y="16" width="66" height="48" rx="7" fill="#fff" />
+                <path d="M8 22.5 L41 44 L74 22.5" stroke="#f97316" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M12 58 L36 42.5" stroke="#cbd5e1" strokeWidth="2.5" strokeLinecap="round" />
+                <path d="M70 58 L46 42.5" stroke="#cbd5e1" strokeWidth="2.5" strokeLinecap="round" />
+                <circle cx="74" cy="56" r="17" fill="#22c55e" />
+                <path d="M65.5 56.5 L71.5 62.5 L84 48.5" stroke="#fff" strokeWidth="4.2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </div>
+            <div className="lp-cta-copy">
+              <h2>Make Gmail more powerful with MailPulse</h2>
+              <p>Track opens and clicks — right inside your inbox.</p>
+            </div>
+          </div>
+
+          <a href={START} className="lp-cta-chrome" onClick={go(START)}>
+            <svg className="lp-cta-chrome-ico" viewBox="0 0 48 48" aria-hidden="true">
+              <circle cx="24" cy="24" r="22" fill="#fff" />
+              <path fill="#EA4335" d="M24 2C14.2 2 5.9 8.3 2.9 17.2h15.1c1.6-3.4 5.1-5.7 9.1-5.7 2.1 0 4 .6 5.7 1.7L42.2 5.4A21.9 21.9 0 0 0 24 2z" />
+              <path fill="#FBBC04" d="M45.1 17.2A22 22 0 0 1 24 46c-5.3 0-10.2-1.9-14-5.1l7.6-13.1c1.4 2.4 4 4 7 4 1.7 0 3.3-.6 4.6-1.6l15.9-8.9z" />
+              <path fill="#34A853" d="M10 40.9A21.9 21.9 0 0 1 2.9 17.2l13.4.1 7.6 13.1A9.9 9.9 0 0 1 14 30.5L10 40.9z" />
+              <circle cx="24" cy="24" r="9.2" fill="#fff" />
+              <circle cx="24" cy="24" r="7.2" fill="#4285F4" />
+            </svg>
+            <span>Add to Gmail — It’s Free</span>
+            <span className="lp-cta-arrow" aria-hidden="true">→</span>
+          </a>
+
+          <div className="lp-cta-waves" aria-hidden="true">
+            <svg viewBox="0 0 1440 64" preserveAspectRatio="none">
+              <path className="w1" d="M0 28 C160 8, 280 48, 440 30 C600 12, 760 46, 920 28 C1080 10, 1240 40, 1440 22 L1440 64 L0 64 Z" />
+              <path className="w2" d="M0 40 C180 22, 320 54, 500 38 C680 22, 860 52, 1040 36 C1200 24, 1320 42, 1440 34 L1440 64 L0 64 Z" />
+              <path className="w3" d="M0 50 C200 40, 380 58, 580 48 C800 36, 1000 56, 1200 46 C1320 40, 1380 48, 1440 46 L1440 64 L0 64 Z" />
+            </svg>
+          </div>
         </div>
       </section>
 

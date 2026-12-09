@@ -10,7 +10,6 @@ export const GMAIL_URL = 'https://mail.google.com/mail/u/0/#inbox'
 const Cell = ({ v }) =>
   v === true ? <span className="yes">✓</span>
     : v === 'soon' ? <span className="soon">Soon</span>
-    : v === 'early' ? <span className="yes" title="Free during early access">✓ <em className="soon">early access</em></span>
     : <span className="no">–</span>
 
 export default function Pricing() {

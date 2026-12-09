@@ -10,7 +10,6 @@ const DASH = '/latest-activity'
 const Cell = ({ v }) =>
   v === true ? <span className="pp-yes">✓</span>
     : v === 'soon' ? <span className="pp-soon">Soon</span>
-    : v === 'early' ? <span className="pp-yes" title="Free during early access">✓ <em className="pp-soon">early</em></span>
     : <span className="pp-no">–</span>
 
 function go(path) {

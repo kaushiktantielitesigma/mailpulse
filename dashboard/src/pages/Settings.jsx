@@ -3,7 +3,7 @@ import { navigate } from '../router.js'
 import { getAuth } from '../services/api.js'
 import { getExtensionSettings, setExtensionSettings } from '../services/extensionBridge.js'
 import { getUiPrefs, setUiPrefs } from '../uiPrefs.js'
-import { COMPARE, PLANS } from '../planData.js'
+import { PLANS } from '../planData.js'
 
 const HOURS = [6, 12, 24, 48, 72]
 const DEFAULT_PREFS = { firstOpen: true, notOpened: false, notOpenedHours: 24, multipleOpens: false, reopened: false, linkClicks: true }
@@ -14,11 +14,11 @@ const TABS = [
   ['plan', 'Plan'],
 ]
 
-const PlanCell = ({ v }) =>
-  v === true ? <span className="yes">✓</span>
-    : v === 'soon' ? <span className="soon">Soon</span>
-    : v === 'early' ? <span className="yes" title="Free during early access">✓ <em className="soon">early access</em></span>
-    : <span className="no">–</span>
+function goPlans(e) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return
+  e.preventDefault()
+  navigate('/plans')
+}
 
 function AppearRow({ label, hint, checked, disabled, onChange, preview, extra, dim }) {
   return (
@@ -125,6 +125,7 @@ export default function Settings({ tab = 'gmail' }) {
   const dim = (checked) => !!ext && !checked
   const section = TABS.some(([id]) => id === tab) ? tab : 'gmail'
   const currentPlan = getAuth()?.plan || 'free'
+  const activePlan = PLANS.find((p) => p.id === currentPlan) || PLANS[0]
 
   return (
     <div className="settings-layout">
@@ -294,53 +295,40 @@ export default function Settings({ tab = 'gmail' }) {
 
       {section === 'plan' && (
         <section className="appear plan-settings">
-          <h2>Your plan</h2>
-          <p className="muted small">
-            You are on the Free plan. Paid plans are on the way and are not required for the features below.{' '}
-            <a href="/plans" onClick={(e) => {
-              if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return
-              e.preventDefault()
-              navigate('/plans')
-            }}>Open full plans page</a>
-          </p>
-          <div className="plans">
-            {PLANS.map((p) => {
-              const mine = p.id === currentPlan
-              return (
-                <div key={p.id} className={`plan ${mine || p.available ? 'featured' : 'muted-plan'}${mine ? ' current' : ''}`}>
-                  <div className="ribbon">{mine ? 'Your plan' : p.available ? 'Available now' : 'Soon'}</div>
-                  <h3>{p.name}</h3>
-                  <div className="price">{p.price}</div>
-                  <div className="price-sub">{p.sub}</div>
-                  <p className="tagline">{p.tagline}</p>
-                  <button type="button" className={`btn ${mine ? 'black' : 'ghost'} wide`} disabled>
-                    {mine ? 'Current plan' : p.cta}
-                  </button>
-                  <ul>
-                    {p.features.map((f) => {
-                      const live = p.available || f.startsWith('Everything in')
-                      return (
-                        <li key={f} className={live ? '' : 'planned'}>
-                          <span className={live ? 'yes' : 'no'}>{live ? '✓' : '○'}</span> {f}
-                          {!live && <em className="soon">planned</em>}
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </div>
-              )
-            })}
-          </div>
-          <h2 className="mk-h2">Compare plans</h2>
-          <div className="compare">
-            <table>
-              <thead><tr><th>Feature</th><th>Free</th><th>Pro</th><th>Team</th></tr></thead>
-              <tbody>
-                {COMPARE.map(([name, ...cells]) => (
-                  <tr key={name}><td>{name}</td>{cells.map((c, i) => (<td key={i} className="c"><PlanCell v={c} /></td>))}</tr>
+          <header className="plan-summary-head">
+            <h2>Your plan</h2>
+            <p className="muted small">You’re on {activePlan.name}. Here’s what’s included.</p>
+          </header>
+
+          <div className="plan-current-card">
+            <div className="plan-current-top">
+              <span className="plan-current-badge">Current plan</span>
+              <h3>{activePlan.name}</h3>
+              <p className="plan-current-price">
+                <strong>{activePlan.price}</strong>
+                <span>{activePlan.sub}</span>
+              </p>
+              <p className="plan-current-tagline">{activePlan.tagline}</p>
+            </div>
+
+            <div className="plan-includes-block">
+              <h4 className="plan-includes-title">Included in your plan</h4>
+              <ul className="plan-includes">
+                {activePlan.features.map((f) => (
+                  <li key={f}>
+                    <span className="yes" aria-hidden="true">✓</span>
+                    <span>{f}</span>
+                  </li>
                 ))}
-              </tbody>
-            </table>
+              </ul>
+            </div>
+
+            <div className="plan-current-actions">
+              <a href="/plans" className="btn plan-update-btn" onClick={goPlans}>
+                Update plan
+              </a>
+              <p className="muted small">Link click tracking is on Pro. Compare plans anytime.</p>
+            </div>
           </div>
         </section>
       )}
