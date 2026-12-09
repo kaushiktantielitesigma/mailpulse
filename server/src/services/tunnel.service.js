@@ -1,16 +1,11 @@
 import fs from 'node:fs'
 import { Tunnel, bin, install } from 'cloudflared'
 
-/**
- * Starts a free Cloudflare "quick tunnel" (no account needed) to `port` and resolves with its
- * public https URL. Unlike ngrok's free plan it does NOT show a browser-warning page, so mail
- * clients / Gmail's image proxy can load the tracking pixel.
- * The URL changes every time the server restarts; pixels created afterwards use the new URL.
- */
-export async function startTunnel(port) {
-  if (!fs.existsSync(bin)) await install(bin)
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+function openTunnel(port) {
   const tunnel = Tunnel.quick(`http://localhost:${port}`)
-  const url = await new Promise((resolve, reject) => {
+  const url = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Timed out waiting for the tunnel URL')), 60_000)
     tunnel.once('url', (u) => {
       clearTimeout(timer)
@@ -18,9 +13,51 @@ export async function startTunnel(port) {
     })
     tunnel.once('error', (e) => {
       clearTimeout(timer)
+      try { tunnel.stop() } catch { /* already dead */ }
       reject(e)
     })
   })
-  process.on('exit', () => tunnel.stop())
-  return url
+  return { tunnel, url }
+}
+
+/**
+ * Starts a free Cloudflare "quick tunnel" (no account needed) to `port` and resolves with its
+ * public https URL. Unlike ngrok's free plan it does NOT show a browser-warning page, so mail
+ * clients / Gmail's image proxy can load the tracking pixel.
+ * The URL changes every time the server restarts; pixels created afterwards use the new URL.
+ *
+ * On Windows, spawning cloudflared.exe can fail with EBUSY while the file is still locked
+ * (right after the first download, while antivirus scans it). We retry a few times.
+ */
+export async function startTunnel(port) {
+  if (!fs.existsSync(bin)) {
+    console.log('Downloading cloudflared (first run only)...')
+    await install(bin)
+    await sleep(3000) // let antivirus finish scanning the new .exe
+  }
+
+  const attempts = 6
+  for (let i = 1; ; i++) {
+    const { tunnel, url } = openTunnel(port)
+    try {
+      const u = await url
+      const stop = () => { try { tunnel.stop() } catch { /* ignore */ } }
+      process.once('exit', stop)
+      // nodemon / node --watch restart and Ctrl+C: don't leave an orphan cloudflared.exe behind
+      for (const sig of ['SIGINT', 'SIGTERM', 'SIGUSR2']) {
+        process.once(sig, () => { stop(); process.exit(0) })
+      }
+      return u
+    } catch (err) {
+      const busy = err?.code === 'EBUSY' || /EBUSY/.test(err?.message || '')
+      if (!busy || i >= attempts) {
+        if (busy) {
+          err.message += ` (cloudflared.exe at ${bin} is locked: close other running servers / cloudflared.exe in Task Manager, or add an antivirus exclusion)`
+        }
+        throw err
+      }
+      console.warn(`Tunnel: cloudflared.exe is busy, retrying (${i}/${attempts - 1})...`)
+      await sleep(2000 * i)
+    }
+  }
 }
