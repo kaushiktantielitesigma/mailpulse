@@ -5,7 +5,7 @@ import { navigate } from '../router.js'
 import BrandHeader, { StepDots } from '../components/BrandHeader.jsx'
 import { COMPARE, PLANS } from '../planData.js'
 
-export const GMAIL_URL = 'https://mail.google.com/mail/u/0/#inbox'
+const DASHBOARD_URL = '/latest-activity'
 
 const Cell = ({ v }) =>
   v === true ? <span className="yes">✓</span>
@@ -28,12 +28,9 @@ export default function Pricing() {
     setError('')
     try {
       const auth = await selectPlan('free')
-      sendAuthToExtension(auth, { welcome: true }) // extension shows its welcome + notification setup in Gmail
+      sendAuthToExtension(auth, { welcome: true }) // extension can still show its welcome in Gmail when they open it
       setRedirecting(true)
-      // Same tab → Gmail only. Do not open the dashboard after onboarding.
-      window.setTimeout(() => {
-        window.location.replace(GMAIL_URL)
-      }, 600)
+      window.setTimeout(() => navigate(DASHBOARD_URL, { replace: true }), 600)
     } catch (err) {
       setError(err.status === 401 ? 'Your session expired. Please sign in again.' : err.message)
       setBusy(false)
@@ -55,8 +52,10 @@ export default function Pricing() {
         {redirecting ? (
           <div className="redirecting">
             <div className="spinner" />
-            <b>You're all set! Taking you to Gmail…</b>
-            <a href={GMAIL_URL}>Click here if nothing happens</a>
+            <b>You&apos;re all set! Opening your dashboard…</b>
+            <button type="button" className="auth-link" onClick={() => navigate(DASHBOARD_URL, { replace: true })}>
+              Click here if nothing happens
+            </button>
           </div>
         ) : (
           <div className="plans">

@@ -181,7 +181,7 @@ describe('connect Gmail', () => {
     mockGoogle()
     const cb = await request(app).get('/api/gmail/callback').query({ code: 'c1', state: url.searchParams.get('state') })
     expect(cb.status).toBe(302)
-    expect(cb.headers.location).toContain('/settings/gmail?gmail=connected')
+    expect(cb.headers.location).toContain('/email-tracking?gmail=connected')
 
     const user = await User.findOne({ email: 'owner@example.com' }).lean()
     expect(user.gmailSend.email).toBe('owner@gmail.com')
@@ -211,6 +211,97 @@ describe('connect Gmail', () => {
     const cb = await request(app).get('/api/gmail/callback').query({ code: 'c1', state: 'nope' })
     expect(cb.headers.location).toContain('gmail=error')
     expect(await User.countDocuments({ 'gmailSend.email': { $ne: null } })).toBe(0)
+  })
+
+  it('"Give permission" returns to the dashboard page it came from, never to another host', async () => {
+    const jwt = await signup('owner@example.com')
+    mockGoogle()
+    const go = async (returnTo) => {
+      const c = await authed(jwt, request(app).post('/api/gmail/connect')).send({ returnTo })
+      const cb = await request(app).get('/api/gmail/callback').query({ code: 'c1', state: new URL(c.body.url).searchParams.get('state') })
+      return cb.headers.location
+    }
+    expect(await go('/email-tracking/abc?from=%2Femail-tracking')).toBe(
+      `${config.clientUrl}/email-tracking/abc?from=%2Femail-tracking&gmail=connected`,
+    )
+    expect(await go('//evil.example')).toBe(`${config.clientUrl}/email-tracking?gmail=connected`)
+  })
+})
+
+describe('Continue with Google (sign-in + Gmail permission on one screen)', () => {
+  const NONCE = 'n0nce-abcdefghijklmnop'
+  const start = async (from = 'signup') => {
+    const res = await request(app).post('/api/auth/google/start').send({ from, nonce: NONCE })
+    expect(res.status).toBe(200)
+    return new URL(res.body.url)
+  }
+  const finish = async (url, query = { code: 'c1' }) => {
+    const cb = await request(app).get('/api/gmail/callback').query({ ...query, state: url.searchParams.get('state') })
+    expect(cb.status).toBe(302)
+    const loc = new URL(cb.headers.location)
+    expect(`${loc.origin}${loc.pathname}`).toBe(`${config.clientUrl}/auth/google`)
+    return new URLSearchParams(loc.hash.slice(1))
+  }
+
+  it('asks for the identity and Gmail sending in one consent, then signs in and stores the grant', async () => {
+    const url = await start()
+    expect(url.searchParams.get('scope')).toContain('openid')
+    expect(url.searchParams.get('scope')).toContain('https://mail.google.com/')
+    expect(url.searchParams.get('prompt')).toBe('select_account')
+
+    mockGoogle({ grantedScope: 'https://mail.google.com/' })
+    const back = await finish(url)
+    expect(back.get('from')).toBe('signup')
+    expect(back.get('nonce')).toBe(NONCE)
+    const me = await authed(back.get('token'), request(app).get('/api/auth/me'))
+    expect(me.body.user).toMatchObject({ email: 'owner@gmail.com', onboarded: false })
+
+    const user = await User.findOne({ email: 'owner@gmail.com' }).lean()
+    expect(user.gmailSend).toMatchObject({ email: 'owner@gmail.com', mode: 'normal' })
+    expect(open(user.gmailSend.refreshTokenEnc)).toBe('rt-secret-123')
+  })
+
+  it('unticked Gmail permission still signs in, with nothing stored for group sends', async () => {
+    mockGoogle({ grantedScope: '' })
+    const back = await finish(await start('login'))
+    expect(back.get('error')).toBeNull()
+    expect((await authed(back.get('token'), request(app).get('/api/auth/me'))).status).toBe(200)
+    const user = await User.findOne({ email: 'owner@gmail.com' }).lean()
+    expect(user.gmailSend?.refreshTokenEnc ?? null).toBeNull()
+  })
+
+  it('a returning user without a new refresh token keeps the stored grant; same account, no duplicate', async () => {
+    mockGoogle({ grantedScope: 'https://mail.google.com/' })
+    await finish(await start())
+    vi.unstubAllGlobals()
+    const fetchMock = mockGoogle({ grantedScope: 'https://mail.google.com/' }).fetchMock
+    fetchMock.mockImplementationOnce(async () => {
+      const idPayload = Buffer.from(JSON.stringify({ aud: config.googleClientId, email: 'owner@gmail.com', email_verified: true })).toString('base64url')
+      return { ok: true, status: 200, json: async () => ({ access_token: 'at', scope: 'openid https://mail.google.com/', id_token: `h.${idPayload}.s` }) }
+    })
+    const back = await finish(await start('login'))
+    expect(back.get('token')).toBeTruthy()
+    expect(await User.countDocuments({})).toBe(1)
+    const user = await User.findOne({}).lean()
+    expect(open(user.gmailSend.refreshTokenEnc)).toBe('rt-secret-123')
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/revoke'))).toBe(false)
+  })
+
+  it('cancelled Google screen and failed token exchange come back as errors without a session', async () => {
+    mockGoogle()
+    const denied = await finish(await start(), { error: 'access_denied' })
+    expect(denied.get('error')).toBe('denied')
+    expect(denied.get('token')).toBeNull()
+    vi.unstubAllGlobals()
+    mockGoogle({ tokenError: 'invalid_request' })
+    expect((await finish(await start())).get('error')).toBe('failed')
+    expect(await User.countDocuments({})).toBe(0)
+  })
+
+  it('is 501 without a client secret, and needs a nonce', async () => {
+    expect((await request(app).post('/api/auth/google/start').send({ from: 'login' })).status).toBe(400)
+    config.googleClientSecret = ''
+    expect((await request(app).post('/api/auth/google/start').send({ nonce: NONCE })).status).toBe(501)
   })
 })
 
@@ -393,6 +484,21 @@ describe('group send, split mode', () => {
     expect(b.body.code).toBe('GMAIL_ACCOUNT_MISMATCH')
     expect(await Tracking.countDocuments({})).toBe(0)
     expect(await EmailGroup.countDocuments({})).toBe(0)
+  })
+
+  it('the whole-email fallback record remembers why, so the dashboard can warn', async () => {
+    const jwt = await signup('owner@example.com')
+    const created = await authed(jwt, request(app).post('/api/tracking')).send({
+      recipient: 'yash@example.com, priya@example.com',
+      subject: 'Plan',
+      groupFallback: 'no_permission',
+    })
+    expect(created.status).toBe(201)
+    const one = await authed(jwt, request(app).get(`/api/tracking/${created.body.trackingId}`))
+    expect(one.body.groupFallback).toBe('no_permission')
+    const plain = await authed(jwt, request(app).post('/api/tracking')).send({ recipient: 'a@example.com' })
+    expect((await authed(jwt, request(app).get(`/api/tracking/${plain.body.trackingId}`))).body.groupFallback).toBeNull()
+    expect((await authed(jwt, request(app).post('/api/tracking')).send({ groupFallback: 'other' })).status).toBe(400)
   })
 
   it('a revoked Gmail grant disconnects and falls back without creating records', async () => {

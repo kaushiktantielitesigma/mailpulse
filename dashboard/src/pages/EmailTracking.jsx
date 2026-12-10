@@ -4,6 +4,7 @@ import { useDebounced, usePolling } from '../hooks.js'
 import { navigate, useLocation } from '../router.js'
 import Avatar from '../components/Avatar.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
+import { PermissionIcon } from '../components/GmailPermissionNote.jsx'
 import { isProPlan } from '../plan.js'
 import { collapseGroupEmails, displayName, downloadCsv, emailDetailPath, fmtDateTime, gmailOpenUrl, mergeGroupIntoRow, plusOthers, recipientInfo, timeAgo } from '../utils.js'
 
@@ -257,6 +258,7 @@ export default function EmailTracking({ tab = '', onUnauthorized }) {
                           {who.name || '—'}
                           {who.others > 0 && <span className="muted"> +{who.others}</span>}
                         </span>
+                        <PermissionIcon reason={t.groupFallback} />
                       </div>
                     </td>
                     <td className="ellipsis" title={t.subject}>{t.subject || '(no subject)'}</td>

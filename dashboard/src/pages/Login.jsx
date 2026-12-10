@@ -1,27 +1,11 @@
-import { useCallback, useState } from 'react'
-import { googleSignIn } from '../services/api.js'
-import { sendAuthToExtension } from '../services/extensionBridge.js'
+import { useState } from 'react'
 import { navigate } from '../router.js'
 import BrandLogo from '../components/BrandLogo.jsx'
 import BrandHeader from '../components/BrandHeader.jsx'
-import GoogleButton, { GOOGLE_CLIENT_ID } from '../components/GoogleButton.jsx'
+import GoogleButton from '../components/GoogleButton.jsx'
 
-export default function Login({ onSuccess }) {
+export default function Login() {
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  const onGoogle = useCallback(async (credential) => {
-    setBusy(true)
-    setError('')
-    try {
-      const auth = await googleSignIn(credential)
-      sendAuthToExtension(auth)
-      onSuccess()
-    } catch (err) {
-      setError(err.message)
-      setBusy(false)
-    }
-  }, [onSuccess])
 
   return (
     <div className="mk-page auth-page">
@@ -40,16 +24,9 @@ export default function Login({ onSuccess }) {
             <p>Sign in with Google to see who opened your emails.</p>
           </div>
 
-          {GOOGLE_CLIENT_ID ? (
-            <div className="auth-actions">
-              <GoogleButton text="signin_with" onCredential={onGoogle} onError={setError} disabled={busy} />
-              {busy && <p className="muted small auth-busy">Signing you in…</p>}
-            </div>
-          ) : (
-            <div className="error">
-              Google sign-in is not configured. Set VITE_GOOGLE_CLIENT_ID in the dashboard env and restart Vite.
-            </div>
-          )}
+          <div className="auth-actions">
+            <GoogleButton from="login" label="Sign in with Google" onError={setError} />
+          </div>
 
           {error && <div className="error">{error}</div>}
 

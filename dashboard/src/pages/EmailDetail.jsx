@@ -3,6 +3,7 @@ import { deleteTracking, fetchEvents, fetchGroup, fetchOne, getAuth } from '../s
 import { navigate } from '../router.js'
 import StatusBadge from '../components/StatusBadge.jsx'
 import GroupRecipients from '../components/GroupRecipients.jsx'
+import GmailPermissionNote from '../components/GmailPermissionNote.jsx'
 import { isProPlan } from '../plan.js'
 import { displayName, fmtDateTime, gmailOpenUrl, sortRecipients, timeAgo } from '../utils.js'
 
@@ -187,6 +188,7 @@ export default function EmailDetail({ id, from, onUnauthorized }) {
             </header>
 
             <section className="detail-panel">
+              <GmailPermissionNote reason={email.groupFallback} />
               {email.groupId && (
                 <GroupRecipients
                   groupId={email.groupId}

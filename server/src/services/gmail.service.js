@@ -19,7 +19,11 @@ export class GmailError extends Error {
 
 export const gmailConfigured = () => !!(config.googleClientId && config.googleClientSecret)
 
-export function buildAuthUrl(state, loginHint) {
+/**
+ * `prompt: 'consent'` always returns a fresh refresh token. Sign-in uses 'select_account' so returning users are not
+ * asked again; Google then shows the consent screen only for scopes not granted yet.
+ */
+export function buildAuthUrl(state, { loginHint, prompt = 'consent' } = {}) {
   const url = new URL('https://accounts.google.com/o/oauth2/v2/auth')
   url.search = new URLSearchParams({
     client_id: config.googleClientId,
@@ -27,7 +31,7 @@ export function buildAuthUrl(state, loginHint) {
     response_type: 'code',
     scope: scopesFor(config.gmailSendMode).join(' '),
     access_type: 'offline', // refresh token: later sends never show a Google screen
-    prompt: 'consent',
+    prompt,
     include_granted_scopes: 'true',
     state,
     ...(loginHint ? { login_hint: loginHint } : {}),
@@ -46,7 +50,7 @@ async function tokenRequest(params) {
     const revoked = json.error === 'invalid_grant'
     throw new GmailError(
       revoked ? 'GMAIL_NOT_CONNECTED' : 'GMAIL_TOKEN_FAILED',
-      revoked ? 'Gmail access was revoked. Connect Gmail again in MailPulse settings.' : 'Could not get a Gmail token',
+      revoked ? 'Gmail permission was removed. Give it again from the MailPulse dashboard.' : 'Could not get a Gmail token',
       revoked ? 409 : 502,
     )
   }
@@ -64,15 +68,21 @@ function emailFromIdToken(idToken) {
   }
 }
 
-/** Authorization code -> { email, refreshToken, mode }. Throws if no sending scope was granted. */
-export async function exchangeCode(code) {
+/**
+ * Authorization code -> { email, refreshToken, mode }. With `requireSend` (Give permission flow) it throws if no
+ * sending scope or no refresh token came back. Without it (sign-in) the email alone is enough: `mode` is null when
+ * the user unticked Gmail access, and `refreshToken` is null when Google did not issue a new one.
+ */
+export async function exchangeCode(code, { requireSend = true } = {}) {
   const tok = await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: config.gmailRedirectUri })
   const scopes = String(tok.scope || '').split(' ')
   const mode = scopes.includes(GMAIL_FULL_SCOPE) ? 'normal' : scopes.includes(GMAIL_SEND_SCOPE) ? 'split' : null
-  if (!mode) throw new GmailError('GMAIL_SCOPE_MISSING', 'Permission to send email was not granted', 400)
+  if (!mode && requireSend) throw new GmailError('GMAIL_SCOPE_MISSING', 'Permission to send email was not granted', 400)
   const email = emailFromIdToken(tok.id_token)
-  if (!email || !tok.refresh_token) throw new GmailError('GMAIL_TOKEN_FAILED', 'Google did not return the expected token', 502)
-  return { email, refreshToken: tok.refresh_token, mode }
+  if (!email || (requireSend && !tok.refresh_token)) {
+    throw new GmailError('GMAIL_TOKEN_FAILED', 'Google did not return the expected token', 502)
+  }
+  return { email, refreshToken: mode ? tok.refresh_token || null : null, mode }
 }
 
 // Access tokens live ~1h; keep them in memory per refresh token (hashed key, never logged).

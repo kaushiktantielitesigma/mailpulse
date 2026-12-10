@@ -32,6 +32,9 @@ const trackingSchema = new mongoose.Schema(
     recipientType: { type: String, enum: ['TO', 'CC', 'BCC', null], default: null },
     // Gmail API id of the copy sent to this recipient.
     gmailMessageId: { type: String, default: '', maxlength: 32 },
+    // Several recipients, but tracked as one email because Gmail sending permission was missing ('no_permission')
+    // or granted for another Gmail account ('account_mismatch'). The dashboard shows a warning for it.
+    groupFallback: { type: String, enum: ['no_permission', 'account_mismatch', null], default: null },
   },
   { timestamps: true },
 )

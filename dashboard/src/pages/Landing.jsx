@@ -7,6 +7,26 @@ const HERO_LAPTOP = '/images/Gmail_Email_Analytics_Dashboard.png'
 const HERO_CARD = '/images/hero-gmail-card.png?v=3'
 const HERO_WAVE = '/images/Blue_Wave_Background.png'
 
+/** Google Chrome logo — `clipId` must be unique when more than one is on the page. */
+function ChromeIcon({ clipId, className = 'lp-chrome-ico' }) {
+  return (
+    <svg className={className} viewBox="0 0 48 48" aria-hidden="true">
+      <defs>
+        <clipPath id={clipId}>
+          <circle cx="24" cy="24" r="20" />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${clipId})`}>
+        <path fill="#EA4335" d="M24 24L4.95 13A22 22 0 0 1 43.05 13Z" />
+        <path fill="#FBBC05" d="M24 24L43.05 13A22 22 0 0 1 24 46Z" />
+        <path fill="#34A853" d="M24 24L24 46A22 22 0 0 1 4.95 13Z" />
+        <circle cx="24" cy="24" r="10" fill="#fff" />
+        <circle cx="24" cy="24" r="7.5" fill="#4285F4" />
+      </g>
+    </svg>
+  )
+}
+
 const FEATURE_TABS = [
   { id: 'tracking', label: 'Email Tracking', icon: 'mail' },
   { id: 'links', label: 'Link Tracking', icon: 'link' },
@@ -148,7 +168,7 @@ export default function Landing() {
             <BrandLogo variant="full" size="md" />
           </a>
           <nav>
-            <a href="#pricing">Pricing</a>
+            <a href="/plans" onClick={go('/plans')}>Pricing</a>
             <a href="/login" className="lp-nav-login" onClick={go('/login')}>Log in</a>
             <a href={START} className="lp-btn lp-btn-sm" onClick={go(START)}>
               Get Started Free <span aria-hidden="true">→</span>
@@ -171,7 +191,8 @@ export default function Landing() {
               Email tracking, mail merge, campaigns, eSignatures and more — all inside your Gmail.
             </p>
             <div className="lp-cta-row">
-              <a href={START} className="lp-btn" onClick={go(START)}>
+              <a href={START} className="lp-btn lp-btn-chrome" onClick={go(START)}>
+                <ChromeIcon clipId="lp-chrome-hero" />
                 Add to Gmail – It’s Free
               </a>
               <a href="#features" className="lp-btn ghost">
@@ -364,14 +385,7 @@ export default function Landing() {
           </div>
 
           <a href={START} className="lp-cta-chrome" onClick={go(START)}>
-            <svg className="lp-cta-chrome-ico" viewBox="0 0 48 48" aria-hidden="true">
-              <circle cx="24" cy="24" r="22" fill="#fff" />
-              <path fill="#EA4335" d="M24 2C14.2 2 5.9 8.3 2.9 17.2h15.1c1.6-3.4 5.1-5.7 9.1-5.7 2.1 0 4 .6 5.7 1.7L42.2 5.4A21.9 21.9 0 0 0 24 2z" />
-              <path fill="#FBBC04" d="M45.1 17.2A22 22 0 0 1 24 46c-5.3 0-10.2-1.9-14-5.1l7.6-13.1c1.4 2.4 4 4 7 4 1.7 0 3.3-.6 4.6-1.6l15.9-8.9z" />
-              <path fill="#34A853" d="M10 40.9A21.9 21.9 0 0 1 2.9 17.2l13.4.1 7.6 13.1A9.9 9.9 0 0 1 14 30.5L10 40.9z" />
-              <circle cx="24" cy="24" r="9.2" fill="#fff" />
-              <circle cx="24" cy="24" r="7.2" fill="#4285F4" />
-            </svg>
+            <ChromeIcon clipId="lp-chrome-banner" className="lp-cta-chrome-ico" />
             <span>Add to Gmail — It’s Free</span>
             <span className="lp-cta-arrow" aria-hidden="true">→</span>
           </a>
@@ -396,20 +410,20 @@ export default function Landing() {
           </div>
           <div>
             <h4>Product</h4>
-            <a href="#features">Email Tracking</a>
-            <a href="#features">Link Tracking</a>
+            <a href="#features">Email tracking</a>
+            <a href="#features">Link tracking</a>
             <a href="#features">Notifications</a>
             <a href="#features">Analytics</a>
           </div>
           <div>
-            <h4>Company</h4>
-            <a href="#pricing">Pricing</a>
-            <a href="/plans" onClick={go('/plans')}>Plans</a>
+            <h4>Account</h4>
+            <a href="/plans" onClick={go('/plans')}>Plans &amp; pricing</a>
             <a href="/login" onClick={go('/login')}>Log in</a>
-            <a href={START} onClick={go(START)}>Get started</a>
+            <a href={START} onClick={go(START)}>Get started free</a>
           </div>
           <div className="lp-foot-news">
             <h4>Stay in the loop</h4>
+            <p className="lp-foot-news-copy">Product updates — no spam.</p>
             <form
               className="lp-news"
               onSubmit={(e) => {
@@ -418,13 +432,17 @@ export default function Landing() {
               }}
             >
               <input type="email" name="email" placeholder="Enter your email" required aria-label="Email" />
-              <button type="submit" aria-label="Subscribe">→</button>
+              <button type="submit" aria-label="Get started">→</button>
             </form>
           </div>
         </div>
         <div className="lp-foot-bottom">
-          <div className="lp-shell">
-            <p>© {new Date().getFullYear()} MailPulse. All rights reserved.</p>
+          <div className="lp-shell lp-foot-bottom-inner">
+            <p>© {new Date().getFullYear()} MailPulse</p>
+            <div className="lp-foot-bottom-links">
+              <a href="/plans" onClick={go('/plans')}>Plans &amp; pricing</a>
+              <a href="/login" onClick={go('/login')}>Log in</a>
+            </div>
             <p className="lp-fine">Open detection is approximate. Disclose tracking when required.</p>
           </div>
         </div>

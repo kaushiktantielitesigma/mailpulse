@@ -56,46 +56,9 @@ describe('plan selection (onboarding)', () => {
   })
 })
 
-describe('Google sign-in (optional)', () => {
-  const tokeninfo = (payload, ok = true) =>
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok, json: async () => payload })
-  const credential = 'x'.repeat(40)
-
-  it('is disabled with 501 when no client id is configured', async () => {
-    const res = await request(app).post('/api/auth/google').send({ credential })
-    expect(res.status).toBe(501)
-  })
-
-  it('creates/returns the account for a valid token issued for our client id', async () => {
-    config.googleClientId = 'client-123'
-    tokeninfo({ aud: 'client-123', email: 'New.User@Gmail.com', email_verified: 'true' })
-
-    const res = await request(app).post('/api/auth/google').send({ credential })
-    expect(res.status).toBe(200)
-    expect(res.body.user).toMatchObject({ email: 'new.user@gmail.com', onboarded: false })
-    expect(res.body.token).toBeTruthy()
-    const again = await request(app).post('/api/auth/google').send({ credential })
-    expect(again.body.user.id).toBe(res.body.user.id) // same account, not duplicated
-    expect(await User().countDocuments()).toBe(1)
-  })
-
-  it('rejects tokens for another client, unverified emails and invalid tokens', async () => {
-    config.googleClientId = 'client-123'
-    tokeninfo({ aud: 'someone-else', email: 'a@gmail.com', email_verified: 'true' })
-    expect((await request(app).post('/api/auth/google').send({ credential })).status).toBe(401)
-    vi.restoreAllMocks()
-    tokeninfo({ aud: 'client-123', email: 'a@gmail.com', email_verified: 'false' })
-    expect((await request(app).post('/api/auth/google').send({ credential })).status).toBe(401)
-    vi.restoreAllMocks()
-    tokeninfo({}, false)
-    expect((await request(app).post('/api/auth/google').send({ credential })).status).toBe(401)
-    expect(await User().countDocuments()).toBe(0)
-  })
-
+describe('Google sign-in accounts', () => {
   it('a Google-only account cannot log in with a password', async () => {
-    config.googleClientId = 'client-123'
-    tokeninfo({ aud: 'client-123', email: 'g@gmail.com', email_verified: 'true' })
-    await request(app).post('/api/auth/google').send({ credential })
+    await User().create({ email: 'g@gmail.com', passwordHash: null })
     const res = await request(app).post('/api/auth/login').send({ email: 'g@gmail.com', password: 'anything123' })
     expect(res.status).toBe(401)
   })

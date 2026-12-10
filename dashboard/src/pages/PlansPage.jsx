@@ -40,14 +40,16 @@ export default function PlansPage() {
           <nav>
             {signedIn ? (
               <>
-                <a href={DASH} onClick={go(DASH)}>Back to dashboard</a>
+                <a href={DASH} onClick={go(DASH)}>Dashboard</a>
                 <span className="pp-pill">{current === 'free' ? 'Free' : current}</span>
               </>
             ) : (
               <>
                 <a href="/" onClick={go('/')}>Home</a>
-                <a href="/login" onClick={go('/login')}>Sign in</a>
-                <a href={START} className="pp-btn" onClick={go(START)}>Add to Gmail</a>
+                <a href="/login" className="pp-nav-login" onClick={go('/login')}>Log in</a>
+                <a href={START} className="pp-btn" onClick={go(START)}>
+                  Get Started Free <span aria-hidden="true">→</span>
+                </a>
               </>
             )}
           </nav>

@@ -13,7 +13,7 @@
   --pp-card: #fff;
   --pp-line: #e2e8f0;
   --pp-muted: #64748b;
-  --pp-max: 1100px;
+  --pp-max: var(--page-max);
   --pp-radius: 12px;
   min-height: 100vh;
   background: var(--pp-paper);
@@ -30,8 +30,8 @@
   width: 100%;
   max-width: var(--pp-max);
   margin: 0 auto;
-  padding-left: 24px;
-  padding-right: 24px;
+  padding-left: var(--page-gutter);
+  padding-right: var(--page-gutter);
   box-sizing: border-box;
 }
 
@@ -81,57 +81,65 @@
 }
 .pp-btn.ghost:hover { background: transparent; transform: none; }
 
-/* nav — same as landing */
+/* nav — dark theme, spacing matched to landing header */
 .pp-nav {
   position: sticky;
   top: 0;
-  z-index: 10;
-  background: color-mix(in srgb, var(--pp-ink) 92%, transparent);
-  backdrop-filter: blur(10px);
-  color: #e8f5f1;
+  z-index: 30;
+  background: color-mix(in srgb, var(--pp-ink) 94%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: #e8f0fb;
 }
 .pp-nav-inner {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-top: 14px;
-  padding-bottom: 14px;
+  min-height: 64px;
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
 .pp-brand {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-size: 1.25rem;
-  font-weight: 700;
+  background: transparent;
   text-decoration: none;
-  color: #f4fbf8;
+  color: #f8fafc;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 .pp-logo-full { background: transparent !important; }
-.pp-brand { display: inline-flex; align-items: center; background: transparent; text-decoration: none; }
 .pp-brand .mp-logo { gap: 9px; }
-.pp-brand .mp-logo-mark { width: 32px; height: 32px; }
+.pp-brand .mp-logo-mark { width: 36px; height: 36px; }
+.pp-brand .mp-logo-word { font-size: 1.25rem; }
 .pp-nav nav {
   display: flex;
   align-items: center;
-  gap: 12px 16px;
+  gap: 8px 20px;
   flex-wrap: wrap;
 }
 .pp-nav nav a:not(.pp-btn) {
-  color: #b7cfc8;
+  color: #94a3b8;
   text-decoration: none;
-  font-weight: 560;
+  font-weight: 600;
   font-size: 0.95rem;
 }
 .pp-nav nav a:not(.pp-btn):hover { color: #fff; }
-.pp-nav .pp-btn { padding: 8px 16px; font-size: 0.95rem; }
+.pp-nav-login { color: #e2e8f0 !important; }
+.pp-nav .pp-btn {
+  padding: 10px 18px;
+  font-size: 0.9rem;
+  border-radius: 9px;
+  box-shadow: 0 4px 14px rgba(26, 86, 219, 0.28);
+}
 .pp-pill {
   display: inline-flex;
   align-items: center;
   padding: 5px 11px;
   border-radius: 999px;
-  background: rgba(94, 234, 212, 0.18);
+  background: rgba(147, 197, 253, 0.16);
   color: var(--pp-mint);
   font-size: 0.75rem;
   font-weight: 700;
@@ -379,6 +387,7 @@
     margin-left: auto;
     margin-right: auto;
   }
-  .pp-nav nav a:not(.pp-btn):not([href='/login']):not([href='/latest-activity']) { display: none; }
+  .pp-nav-inner { min-height: 58px; }
+  .pp-nav nav a:not(.pp-btn):not(.pp-nav-login):not([href='/latest-activity']) { display: none; }
   .pp-hero { padding: 40px 0 32px; }
 }

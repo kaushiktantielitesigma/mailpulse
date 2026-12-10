@@ -33,36 +33,28 @@ npm test               # backend tests (uses an in-memory MongoDB, no setup need
 
 ## Onboarding flow
 
-1. **Install the extension** → a *Connect Gmail* tab opens (`/getting-started`): what we need / what we store / you're in control, then create an account (or sign in; "Continue with Google" appears when `GOOGLE_CLIENT_ID` + `VITE_GOOGLE_CLIENT_ID` are set).
+1. **Install the extension** → a *Connect Gmail* tab opens (`/getting-started`): what we need / what we store / you're in control, then **Continue with Google** (needs `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` on the server).
 2. **Choose a plan** (`/pricing`): only **Free** is available; Pro/Team are shown as "planned".
 3. **Start for free** → the plan is saved, the extension is signed in automatically (a content script on the dashboard origin passes the token, no second login), and you are redirected to **Gmail**, where a one-time welcome + *notification settings* modal appears.
 
 The extension popup shows *Sign in required → Connect Gmail* until the account is connected.
-Google sign-in uses identity only (email); MailPulse never requests access to read your mailbox.
 
-### Google sign-in setup (Google Cloud)
+**One Google screen** signs the user in *and* asks permission to send email as them (used only for group emails, below).
+Unticking that permission still signs in: group emails are then sent the normal way and tracked as a whole, and the
+dashboard shows a ⚠ on those emails with a **Give permission** button on the email page.
 
-1. Open <https://console.cloud.google.com/> → create/select a project.
-2. **APIs & Services → OAuth consent screen**: User type *External*, set app name + support email, add yourself under *Test users* (while in Testing). Scopes: none needed beyond the defaults (`openid`, `email`, `profile`).
-3. **APIs & Services → Credentials → Create credentials → OAuth client ID** → type **Web application**.
-4. **Authorized JavaScript origins**: `http://localhost:5173` (and your production dashboard origin later). *Authorized redirect URIs* can stay empty (Google Identity Services button flow).
-5. Copy the Client ID (`xxxx.apps.googleusercontent.com`) into **both**:
-   - `server/.env` → `GOOGLE_CLIENT_ID=...`
-   - `dashboard/.env` → `VITE_GOOGLE_CLIENT_ID=...`
-6. Restart `npm run dev`. The "Continue with Google" button now appears on the Connect Gmail page. Placeholder values (`replace_with...`) keep it disabled.
+### Google sign-in + group tracking setup (Google Cloud)
 
-### Per-recipient group tracking setup (Gmail API, `gmail.send`)
-
-Lets MailPulse show *which* To / CC / BCC recipient opened a group email ("Yash opened", then "Priya opened").
-
-1. Same Google project: **APIs & Services → Library → Gmail API → Enable**.
-2. **OAuth consent screen → Scopes**: add `.../auth/gmail.send` (a *sensitive* scope: Google verification is needed before
-   people outside *Test users* can use it; no paid security audit). Keep your test Gmail under *Test users* until then.
-3. **Credentials →** the same *Web application* client → **Authorized redirect URIs**: `http://localhost:5000/api/gmail/callback`
-   (production: `https://<api-domain>/api/gmail/callback`). Copy its **Client secret**.
-4. `server/.env`: `GOOGLE_CLIENT_SECRET=...`, `GMAIL_OAUTH_REDIRECT_URI=<the URI above>`, and in production
-   `GMAIL_TOKEN_KEY=<64 hex chars>` (encrypts stored refresh tokens).
-5. Dashboard → **Settings → Gmail → Connect Gmail**, with the same Gmail account you send from.
+1. Open <https://console.cloud.google.com/> → create/select a project; **APIs & Services → Library → Gmail API → Enable**.
+2. **OAuth consent screen**: User type *External*, app name + support email, add yourself under *Test users* (while in
+   Testing). **Scopes**: `openid`, `email`, and `https://mail.google.com/` (default `GMAIL_SEND_MODE=normal`, a
+   *restricted* scope) or `.../auth/gmail.send` (`GMAIL_SEND_MODE=split`, *sensitive*). Public users need Google
+   verification for either; the restricted scope also needs a yearly security assessment.
+3. **Credentials → Create credentials → OAuth client ID** → **Web application** → **Authorized redirect URIs**:
+   `http://localhost:5000/api/gmail/callback` (production: `https://<api-domain>/api/gmail/callback`). Sign-in and
+   "Give permission" both come back through this one URI.
+4. `server/.env`: `GOOGLE_CLIENT_ID=...`, `GOOGLE_CLIENT_SECRET=...`, `GMAIL_OAUTH_REDIRECT_URI=<the URI above>`, and in
+   production `GMAIL_TOKEN_KEY=<64 hex chars>` (encrypts stored refresh tokens). The dashboard needs no Google setting.
 
 How it works: when you press Send on an email with 2–20 recipients, the extension hands the body to the server, which sends
 **one copy per recipient through the Gmail API**, each with its own tracking pixel and link tokens, then discards the
@@ -71,7 +63,8 @@ Sent folder shows one email per recipient. Every recipient gets their own record
 notifications, Sender View and Sent-list marks all work per person.
 
 Sent the normal way (one shared pixel, tracked as a whole) instead: replies and forwards, emails with attachments or
-pasted images, more than 20 recipients, Gmail not connected, or a different Gmail account than the connected one.
+pasted images, more than 20 recipients, Gmail sending permission not given, or a different Gmail account than the one
+that gave it (the last two show a ⚠ in the dashboard).
 `server/scripts/gmail-send-prototype.mjs` is a standalone script to try Gmail API sending on a test account.
 
 ## Features

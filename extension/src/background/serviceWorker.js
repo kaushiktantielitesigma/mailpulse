@@ -213,7 +213,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   // The content script runs on mail.google.com where CORS blocks our API; the service worker has
   // host permission for the API origin, so it makes the requests.
   if (msg?.type === 'CREATE_TRACKING') {
-    createTracking({ recipient: msg.recipient, subject: msg.subject, links: msg.links })
+    createTracking({ recipient: msg.recipient, subject: msg.subject, links: msg.links, groupFallback: msg.groupFallback })
       .then((data) => {
         cache = { at: 0, data: null } // new email -> refresh marks quickly
         sendResponse({ ok: true, trackingId: data.trackingId, pixelUrl: data.pixelUrl, linkUrls: data.linkUrls || [] })

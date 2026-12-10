@@ -18,6 +18,7 @@ const createSchema = z.object({
     .array(z.object({ url: z.string().max(4096), label: z.string().max(1000).optional() }))
     .max(MAX_LINKS_PER_EMAIL)
     .default([]),
+  groupFallback: z.enum(['no_permission', 'account_mismatch']).nullish(),
 })
 
 const listSchema = z.object({
@@ -49,6 +50,7 @@ export const toDto = (t) => ({
   groupId: t.groupId ? String(t.groupId) : null,
   recipientName: t.recipientName || '',
   recipientType: t.recipientType || null,
+  groupFallback: t.groupFallback || null,
 })
 
 const SAFE_SELECT = '-trackingTokenHash -userId -__v'
@@ -101,7 +103,7 @@ export async function senderView(req, res) {
 }
 
 export async function createTracking(req, res) {
-  const { recipient, subject, links } = createSchema.parse(req.body)
+  const { recipient, subject, links, groupFallback } = createSchema.parse(req.body)
   const token = createTrackingToken()
 
   // userId always comes from the authenticated user, never from the body.
@@ -110,6 +112,7 @@ export async function createTracking(req, res) {
     trackingTokenHash: hashTrackingToken(token),
     recipient,
     subject,
+    groupFallback: groupFallback ?? null,
     status: 'sent',
     sentAt: new Date(),
   })

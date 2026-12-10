@@ -89,13 +89,17 @@ export function collapseGroupSent(items = []) {
       recipientName: it.recipientName || '',
       recipientType: it.recipientType || 'TO',
     }
+    // The feed API already groups a compose into one row with every recipient; keep that list.
+    const people = it.recipients?.length ? it.recipients : [person]
     if (at == null) {
       indexByGroup.set(it.groupId, out.length)
-      out.push({ ...it, recipients: [person] })
+      out.push({ ...it, recipients: [...people] })
       continue
     }
     const row = out[at]
-    if (!row.recipients.some((r) => r.trackingId === person.trackingId)) row.recipients.push(person)
+    for (const p of people) {
+      if (!row.recipients.some((r) => r.trackingId === p.trackingId)) row.recipients.push(p)
+    }
     // Prefer a TO recipient as the row's primary tracking id / avatar.
     if ((person.recipientType || 'TO') === 'TO' && (row.recipientType || 'TO') !== 'TO') {
       Object.assign(row, {

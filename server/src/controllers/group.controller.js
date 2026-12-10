@@ -23,6 +23,7 @@ import {
   sendRaw,
 } from '../services/gmail.service.js'
 import { smtpTransport } from '../services/smtp.service.js'
+import { EMPTY_GMAIL_SEND } from '../services/gmailGrant.service.js'
 import { toDto } from './tracking.controller.js'
 
 // The extension sends ONE html template. Placeholders are swapped per recipient on the server, so every
@@ -169,7 +170,7 @@ export async function sendGroup(req, res) {
   if (!gmailConfigured()) return fail(res, 501, 'GMAIL_NOT_CONFIGURED', 'Group tracking is not configured on this server')
   const user = await User.findById(req.user.id).select('gmailSend').lean()
   const g = user?.gmailSend
-  if (!g?.email || !g?.refreshTokenEnc) return fail(res, 409, 'GMAIL_NOT_CONNECTED', 'Connect Gmail in MailPulse settings to track each recipient')
+  if (!g?.email || !g?.refreshTokenEnc) return fail(res, 409, 'GMAIL_NOT_CONNECTED', 'Gmail permission was not given, so each recipient cannot be tracked')
   if (g.email !== body.fromEmail) {
     return fail(res, 409, 'GMAIL_ACCOUNT_MISMATCH', `Group tracking is connected for ${g.email}, not ${body.fromEmail}`)
   }
@@ -181,11 +182,11 @@ export async function sendGroup(req, res) {
   } catch (err) {
     if (err instanceof GmailError) {
       if (err.code === 'GMAIL_NOT_CONNECTED') {
-        await User.updateOne({ _id: req.user.id }, { $set: { gmailSend: { email: null, refreshTokenEnc: null, connectedAt: null, mode: null } } })
+        await User.updateOne({ _id: req.user.id }, { $set: { gmailSend: EMPTY_GMAIL_SEND } })
       }
       return fail(res, err.status, err.code, err.message)
     }
-    return fail(res, 409, 'GMAIL_NOT_CONNECTED', 'Connect Gmail again in MailPulse settings')
+    return fail(res, 409, 'GMAIL_NOT_CONNECTED', 'Gmail permission is no longer valid. Give it again from the MailPulse dashboard')
   }
 
   const now = new Date()

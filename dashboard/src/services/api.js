@@ -11,8 +11,8 @@ export const getAuth = () => {
 export const setAuth = (a) => localStorage.setItem(KEY, JSON.stringify(a))
 export const clearAuth = () => localStorage.removeItem(KEY)
 
-async function request(path, { method = 'GET', body } = {}) {
-  const auth = getAuth()
+async function request(path, { method = 'GET', body, token } = {}) {
+  const auth = token ? { token } : getAuth()
   let res
   try {
     res = await fetch(`${API}${path}`, {
@@ -52,8 +52,23 @@ export async function authenticate(mode, email, password) {
   return saveSession(await request(`/api/auth/${mode}`, { method: 'POST', body: { email, password } }))
 }
 
-export async function googleSignIn(credential) {
-  return saveSession(await request('/api/auth/google', { method: 'POST', body: { credential } }))
+const GOOGLE_NONCE_KEY = 'mailpulse_google_nonce'
+
+/** "Continue with Google": sends this tab to Google (identity + Gmail sending permission on one screen). */
+export async function startGoogleSignIn(from) {
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, '0')).join('')
+  sessionStorage.setItem(GOOGLE_NONCE_KEY, nonce)
+  const { url } = await request('/api/auth/google/start', { method: 'POST', body: { from, nonce } })
+  window.location.assign(url)
+}
+
+/** Google came back to /auth/google: only a result started from THIS tab (same nonce) is accepted. */
+export async function finishGoogleSignIn({ token, nonce }) {
+  const expected = sessionStorage.getItem(GOOGLE_NONCE_KEY)
+  sessionStorage.removeItem(GOOGLE_NONCE_KEY)
+  if (!expected || nonce !== expected) throw new Error('This sign-in link was not started here. Please try again.')
+  const { user } = await request('/api/auth/me', { token })
+  return saveSession({ token, user })
 }
 
 /** Pricing page "Start for free": stores the plan and marks onboarding as done. */
@@ -76,6 +91,8 @@ export const fetchContacts = (params = {}) => request(`/api/tracking/contacts?${
 export const markSenderView = (id) => request(`/api/tracking/${id}/sender-view`, { method: 'POST', body: {} })
 export const deleteTracking = (id) => request(`/api/tracking/${id}`, { method: 'DELETE' })
 export const fetchGroup = (groupId) => request(`/api/tracking/groups/${groupId}`)
-export const fetchGmailStatus = () => request('/api/gmail/status')
-export const connectGmail = () => request('/api/gmail/connect', { method: 'POST', body: { email: getAuth()?.email } })
-export const disconnectGmail = () => request('/api/gmail/connect', { method: 'DELETE' })
+/** "Give permission" for users who unticked Gmail sending at sign-in. Google then returns to `returnTo`. */
+export async function grantGmailPermission(returnTo) {
+  const { url } = await request('/api/gmail/connect', { method: 'POST', body: { email: getAuth()?.email, returnTo } })
+  window.location.assign(url)
+}

@@ -1,36 +1,35 @@
-import { useEffect, useRef } from 'react'
+import { useState } from 'react'
+import { startGoogleSignIn } from '../services/api.js'
 
-const RAW_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
-// Placeholder values count as "not configured" (button stays hidden).
-export const GOOGLE_CLIENT_ID = RAW_ID.startsWith('replace_with') ? '' : RAW_ID
+const GoogleG = () => (
+  <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+    <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.9 6.2C12.4 13.6 17.7 9.5 24 9.5z" />
+    <path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z" />
+    <path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.2C1 16.4 0 20.1 0 24s1 7.6 2.6 10.8l7.9-6.2z" />
+    <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.2 1.5-5 2.3-8.2 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.2C6.6 42.6 14.6 48 24 48z" />
+  </svg>
+)
 
-/** Google Identity Services button. Renders nothing unless VITE_GOOGLE_CLIENT_ID is set. */
-export default function GoogleButton({ onCredential, onError, text = 'continue_with', disabled = false }) {
-  const ref = useRef(null)
-
-  useEffect(() => {
-    if (!GOOGLE_CLIENT_ID || !ref.current || disabled) return
-    const render = () => {
-      if (!ref.current) return
-      ref.current.innerHTML = ''
-      window.google.accounts.id.initialize({
-        client_id: GOOGLE_CLIENT_ID,
-        callback: (res) => onCredential(res.credential),
-      })
-      window.google.accounts.id.renderButton(ref.current, {
-        theme: 'outline', size: 'large', text, shape: 'pill', width: 320,
-      })
+/**
+ * "Continue with Google". One Google screen signs the user in AND asks permission to send email, which is used only
+ * for group emails (to show which recipient opened). The server must have GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.
+ */
+export default function GoogleButton({ from = 'login', label = 'Continue with Google', onError }) {
+  const [busy, setBusy] = useState(false)
+  const go = async () => {
+    setBusy(true)
+    onError?.('')
+    try {
+      await startGoogleSignIn(from)
+    } catch (err) {
+      onError?.(err.message)
+      setBusy(false)
     }
-    if (window.google?.accounts?.id) return render()
-
-    const script = document.createElement('script')
-    script.src = 'https://accounts.google.com/gsi/client'
-    script.async = true
-    script.onload = render
-    script.onerror = () => onError?.('Could not load Google sign-in')
-    document.head.appendChild(script)
-  }, [onCredential, onError, text, disabled])
-
-  if (!GOOGLE_CLIENT_ID) return null
-  return <div ref={ref} className={`google-btn${disabled ? ' busy' : ''}`} aria-busy={disabled || undefined} />
+  }
+  return (
+    <button type="button" className={`google-btn${busy ? ' busy' : ''}`} onClick={go} disabled={busy} aria-busy={busy || undefined}>
+      <GoogleG />
+      <span>{busy ? 'Opening Google…' : label}</span>
+    </button>
+  )
 }
